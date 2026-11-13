@@ -28,6 +28,7 @@ from oumi.core.configs.params.synthesis_params import (
 )
 from oumi.core.configs.params.tool_params import (
     ToolArgumentError,
+    ToolEnvironmentError,
     ToolLookupError,
     ToolParams,
 )
@@ -143,11 +144,17 @@ class ConversationSynthesizer:
         independent of every other sample's. Callers must pair this with
         ``_close_sample_routers`` to release the per-sample envs.
         """
-        self._sample_routers = (
-            [self._router.for_sample() for _ in range(n_samples)]
-            if self._router is not None
-            else [None] * n_samples
-        )
+        self._sample_routers = []
+        if self._router is None:
+            self._sample_routers = [None] * n_samples
+            return
+
+        try:
+            for _ in range(n_samples):
+                self._sample_routers.append(self._router.for_sample())
+        except BaseException:
+            self._close_sample_routers(suppress_errors=True)
+            raise
 
     def _close_sample_routers(self, *, suppress_errors: bool) -> None:
         """Close each per-sample router, guarding so one failure can't leak the rest.
@@ -222,6 +229,7 @@ class ConversationSynthesizer:
         route raises, falls back to per-call routing so individual errors stay
         attributed; calls the batch already answered are kept rather than
         re-sent, so a tool with side effects still executes each call once.
+        Non-replayable envs skip batching entirely and always route per call.
 
         ``sample_idx`` selects the per-sample router clone built at
         ``synthesize()`` entry; routing through it keeps state mutations
@@ -230,7 +238,7 @@ class ConversationSynthesizer:
         router = self._sample_routers[sample_idx]
         assert router is not None, "tool calls require an environment_config"
         results: list[Message | None] = [None] * len(tool_calls)
-        groups: dict[int, list[tuple[int, ToolCall, dict[str, Any]]]] = {}
+        groups: dict[int, tuple[Any, list[tuple[int, ToolCall, dict[str, Any]]]]] = {}
         for idx, tc in enumerate(tool_calls):
             try:
                 arguments = router.parse_and_validate_arguments(
@@ -240,48 +248,70 @@ class ConversationSynthesizer:
                 results[idx] = self._tool_error(tc, str(exc))
                 continue
             env = router.tool_to_env[tc.function.name]
-            groups.setdefault(id(env), []).append((idx, tc, arguments))
+            groups.setdefault(id(env), (env, []))[1].append((idx, tc, arguments))
 
-        for group in groups.values():
-            calls = [(tc.function.name, args) for _, tc, args in group]
-            try:
-                outputs = router.route_batch(calls)
-            except PartialStepError as error:
-                # A concurrent batch sends every call before the first failure,
-                # so some of them already ran. Keep those results and re-send
-                # only the calls without one: re-sending all of them would run
-                # the tool's side effect twice. The sequential path raises the
-                # original error, never this one, so it is unaffected.
-                done_local = set(error.results)
-                for local_index, result in error.results.items():
-                    idx, tc, _ = group[local_index]
-                    results[idx] = self._tool_message(tc, result)
-                pending = [
-                    (idx, tc, args)
-                    for local_index, (idx, tc, args) in enumerate(group)
-                    if local_index not in done_local
-                ]
-            except Exception:
-                # On batch failure, re-route each call individually so per-call
-                # errors stay attributed. SimulatedEnvironment's in-batch cache
-                # shields earlier successes from re-inference, but calls past
-                # the failing index re-infer. Acceptable for attribution today;
-                # Phase 2's corrective-retry should replace this fallback.
-                pending = [(idx, tc, args) for idx, tc, args in group]
-            else:
-                for (idx, tc, _), out in zip(group, outputs):
-                    results[idx] = self._tool_message(tc, out)
-                continue
-
-            for idx, tc, args in pending:
+        def route_per_call(
+            group: list[tuple[int, ToolCall, dict[str, Any]]],
+        ) -> None:
+            for idx, tc, args in group:
                 try:
                     [single] = router.route_batch([(tc.function.name, args)])
+                except ToolEnvironmentError:
+                    raise
                 except Exception as exc:
+                    logger.warning(
+                        "Tool '%s' raised; recording it as a tool error.",
+                        tc.function.name,
+                        exc_info=True,
+                    )
                     results[idx] = self._tool_error(
                         tc, f"Tool '{tc.function.name}' raised: {exc}"
                     )
                     continue
                 results[idx] = self._tool_message(tc, single)
+
+        for env, group in groups.values():
+            # Batching a non-replayable env is unsafe: the retry below would re-run
+            # the side effects of the prefix that already succeeded.
+            if not env.is_replayable():
+                route_per_call(group)
+                continue
+            try:
+                outputs = router.route_batch(
+                    [(tc.function.name, args) for _, tc, args in group]
+                )
+            except PartialStepError as error:
+                failure = error
+                # A concurrent batch sends every call before the first failure,
+                # so some of them already ran. Keep those results and re-send
+                # only the calls without one: re-sending all of them would run
+                # the tool's side effect twice. The sequential path raises the
+                # original error, never this one, so it is unaffected.
+                for local_index, result in error.results.items():
+                    idx, tc, _ = group[local_index]
+                    results[idx] = self._tool_message(tc, result)
+                pending = [
+                    call
+                    for local_index, call in enumerate(group)
+                    if local_index not in error.results
+                ]
+            except Exception as error:
+                failure = error
+                # The whole group is retried, so calls completed before the failure
+                # may execute again unless the environment caches them.
+                pending = group
+            else:
+                for (idx, tc, _), out in zip(group, outputs):
+                    results[idx] = self._tool_message(tc, out)
+                continue
+
+            logger.warning(
+                "Batched tool route failed; retrying %d of %d calls individually.",
+                len(pending),
+                len(group),
+                exc_info=failure,
+            )
+            route_per_call(pending)
 
         assert all(r is not None for r in results), "every call must produce a message"
         return results  # type: ignore[return-value]
