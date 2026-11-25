@@ -85,10 +85,12 @@ def patch_compute_metrics(trainer_base: ModuleType) -> None:
     trainer_base.PPOTrainer._compute_metrics = compute_metrics
 
 
-def _last_output_per_session(keys: list[str]) -> list[str]:
+def _last_output_per_session(batch: Any) -> list[str]:
     # Keys are {uid}_{session}_{index}.
     last: dict[str, tuple[int, str]] = {}
-    for key in keys:
+    for key, tag in zip(batch.keys, batch.tags, strict=True):
+        if tag.get("is_padding", False):
+            continue
         session, index = key.rsplit("_", 1)
         if session not in last or int(index) > last[session][0]:
             last[session] = (int(index), key)
@@ -96,17 +98,12 @@ def _last_output_per_session(keys: list[str]) -> list[str]:
 
 
 def _step_metrics(tq: Any, config: Any, batch: Any) -> dict[str, float]:
-    keys = [
-        key
-        for key, tag in zip(batch.keys, batch.tags, strict=True)
-        if not tag.get("is_padding", False)
-    ]
     reward_field = (
         "token_level_rewards" if config.algorithm.use_kl_in_reward else "rm_scores"
     )
     data = tq.kv_batch_get(
         # verl computes GRPO advantages from each session's last output.
-        keys=_last_output_per_session(keys),
+        keys=_last_output_per_session(batch),
         partition_id=batch.partition_id,
         select_fields=["uid", reward_field, "response_mask"],
     )
@@ -122,13 +119,8 @@ def _step_metrics(tq: Any, config: Any, batch: Any) -> dict[str, float]:
 
 
 def _tool_call_step_metrics(tq: Any, batch: Any) -> dict[str, float]:
-    keys = [
-        key
-        for key, tag in zip(batch.keys, batch.tags, strict=True)
-        if not tag.get("is_padding", False)
-    ]
     data = tq.kv_batch_get(
-        keys=_last_output_per_session(keys),
+        keys=_last_output_per_session(batch),
         partition_id=batch.partition_id,
         select_fields=["extra_fields"],
     )
