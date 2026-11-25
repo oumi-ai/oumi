@@ -2,40 +2,17 @@ from oumi_verl_ext.tool_episode import full_tool_schemas
 
 
 def test_full_tool_schemas_replace_verls_by_name():
+    skus = {"type": "array", "items": {"type": "string"}}
     full = {
-        "type": "function",
+        "function": {"name": "get_stock", "parameters": {"properties": {"skus": skus}}}
+    }
+    # verl's copy lost the array's item type.
+    trimmed = {
         "function": {
             "name": "get_stock",
-            "description": "Counts an item's stock.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "items": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "default": [],
-                    }
-                },
-            },
-        },
+            "parameters": {"properties": {"skus": {"type": "array"}}},
+        }
     }
-    verl_schema = {
-        "type": "function",
-        "function": {
-            "name": "get_stock",
-            "description": "Counts an item's stock.",
-            "parameters": {
-                "type": "object",
-                "properties": {"items": {"type": "array"}},
-            },
-        },
-    }
-    function_tool = {
-        "type": "function",
-        "function": {"name": "add", "description": "Adds two numbers."},
-    }
+    function_tool = {"function": {"name": "add"}}
 
-    assert full_tool_schemas([full], [verl_schema, function_tool]) == [
-        full,
-        function_tool,
-    ]
+    assert full_tool_schemas([full], [trimmed, function_tool]) == [full, function_tool]
