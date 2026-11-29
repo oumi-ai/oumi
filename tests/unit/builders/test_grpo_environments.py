@@ -20,11 +20,23 @@ from typing import Any
 import pytest
 from transformers.utils import get_json_schema
 
+from oumi.builders import grpo_environments
 from oumi.builders.grpo_environments import (
     OumiEnvironmentAdapter,
+    _version_problem,
     build_environment_factory,
 )
 from oumi.core.types.tool_call import ToolResult
+
+
+@pytest.fixture(autouse=True)
+def _ignore_local_versions(monkeypatch):
+    """The adapter tests are about behavior, not the installed versions.
+
+    CI may run on any supported TRL/transformers pair, including one the
+    runtime guard rejects; ``_version_problem`` is tested directly below.
+    """
+    monkeypatch.setattr(grpo_environments, "_version_problem", lambda *_: None)
 
 
 def read_note(arguments: dict, context: sqlite3.Connection) -> ToolResult:
@@ -72,6 +84,53 @@ environments:
         get_price:
           - input: { item: mug }
             output: { item: mug, price_usd: 9 }
+"""
+    )
+    return str(path)
+
+
+@pytest.fixture
+def typed_env_config_path(tmp_path: Path) -> str:
+    """Every JSON-schema type, so the mapping onto Python types is observable."""
+    path = tmp_path / "typed_environment.yaml"
+    path.write_text(
+        """
+environments:
+  - id: types
+    name: types
+    description: A tool with one argument of each type.
+    env_type: lookup
+    tools:
+      - id: mix
+        name: mix
+        description: Accept one argument of each type.
+        parameters:
+          type: object
+          properties:
+            count:
+              type: integer
+            ratio:
+              type: number
+            enabled:
+              type: boolean
+            label:
+              type: string
+            tags:
+              type: array
+              items:
+                type: string
+            blob: {}
+          required:
+            - count
+            - ratio
+            - enabled
+            - label
+            - tags
+    env_kwargs:
+      lookup_table:
+        mix:
+          - input: { count: 3, ratio: 0.5, enabled: true, label: x, tags: [a] }
+            output: { ok: true }
 """
     )
     return str(path)
@@ -159,6 +218,42 @@ def test_tool_call_returns_the_environment_output(env_config_path: str):
     assert env.get_price(item="mug") == '{"item": "mug", "price_usd": 9}'
 
 
+def test_schema_maps_json_types_to_python_types(typed_env_config_path: str):
+    """The advertised type has to match what the environment validates.
+
+    Annotating every argument as ``str`` made the model send ``"3"`` for an
+    ``integer`` parameter, which the tool then rejected.
+    """
+    env = _build(typed_env_config_path)
+
+    properties = get_json_schema(env.mix)["function"]["parameters"]["properties"]
+
+    assert properties["count"]["type"] == "integer"
+    assert properties["ratio"]["type"] == "number"
+    assert properties["enabled"]["type"] == "boolean"
+    assert properties["label"]["type"] == "string"
+    assert properties["tags"]["type"] == "array"
+    assert properties["tags"]["items"]["type"] == "string"
+
+
+def test_non_string_arguments_reach_the_tool(typed_env_config_path: str):
+    """A call made the way the schema advertises must not fail validation."""
+    env = _build(typed_env_config_path)
+
+    assert env.mix(count=3, ratio=0.5, enabled=True, label="x", tags=["a"]) == (
+        '{"ok": true}'
+    )
+
+
+def test_untyped_argument_is_not_advertised_as_a_string(typed_env_config_path: str):
+    """Without a JSON type there is nothing to map, so it accepts any value."""
+    env = _build(typed_env_config_path)
+
+    properties = get_json_schema(env.mix)["function"]["parameters"]["properties"]
+
+    assert "type" not in properties["blob"]
+
+
 def test_each_factory_call_gets_its_own_environment(env_config_path: str):
     """TRL builds one environment per generation slot; state must not be shared."""
     factory = build_environment_factory(env_config_path)
@@ -220,3 +315,39 @@ def test_tools_do_not_leak_onto_the_base_class(env_config_path: str):
 
     assert hasattr(env, "get_price")
     assert not hasattr(OumiEnvironmentAdapter, "get_price")
+
+
+@pytest.mark.parametrize(
+    ("trl_version", "transformers_version", "is_problem"),
+    [
+        ("1.6.0", "5.16.1", True),  # the pair that breaks at generation time
+        ("1.6.0", "5.15.0", True),  # 5.15 dropped the legacy read
+        ("1.6.0", "5.14.1", False),  # last transformers that still reads it
+        ("1.9.0", "5.16.1", False),  # TRL fixed it
+        ("1.9.0", "5.20.0", False),
+        ("0.24.0", "5.0.0", False),  # old pair within the allowed range
+    ],
+)
+def test_version_problem_flags_only_the_broken_pair(
+    trl_version: str, transformers_version: str, is_problem: bool
+):
+    """The guard is a runtime check, so it must not reject working pairs."""
+    problem = _version_problem(trl_version, transformers_version)
+
+    assert (problem is not None) is is_problem
+    if is_problem:
+        assert problem is not None
+        assert "transformers<5.15" in problem
+
+
+def test_factory_rejects_the_broken_pair(monkeypatch, env_config_path: str):
+    """The check runs when the factory is built, not on the first rollout."""
+    import transformers
+    import trl
+
+    monkeypatch.setattr(grpo_environments, "_version_problem", _version_problem)
+    monkeypatch.setattr(trl, "__version__", "1.6.0")
+    monkeypatch.setattr(transformers, "__version__", "5.16.1")
+
+    with pytest.raises(ImportError, match="transformers<5.15"):
+        build_environment_factory(env_config_path)

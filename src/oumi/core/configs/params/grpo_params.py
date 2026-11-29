@@ -173,6 +173,10 @@ class GrpoParams(BaseParams):
             result["max_completion_length"] = self.max_completion_length
         if self.num_generations is not None:
             result["num_generations"] = self.num_generations
+        # Only forward when set: GRPOConfig rejected unknown fields before TRL
+        # added this one, so passing it unconditionally broke older TRL.
+        if self.max_tool_calling_iterations is not None:
+            result["max_tool_calling_iterations"] = self.max_tool_calling_iterations
 
         already_processed_keys: set[str] = set(
             {
@@ -182,6 +186,7 @@ class GrpoParams(BaseParams):
                 "num_generations",
                 "rollout_function",  # Will be passed into GRPO trainer.
                 "environment_config_path",  # Consumed to build environment_factory.
+                "max_tool_calling_iterations",  # Forwarded only when set, above.
             }
         )
 

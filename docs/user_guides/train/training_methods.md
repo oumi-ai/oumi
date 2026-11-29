@@ -428,6 +428,14 @@ A complete example is in {gh}`configs/examples/grpo_tool_agent <configs/examples
 This path uses TRL's experimental `environment_factory` API, which requires a chat template that supports tool calls (e.g. Qwen3). Text prompts only.
 ```
 
+Install the extra that provides TRL's tool-call parser:
+
+```bash
+pip install oumi[tools]
+```
+
+Oumi does not pin `transformers` for this feature, so the version check runs when the factory is built. Tool calling needs `transformers<5.15` with `trl<1.9`, or a `trl` release that reads the legacy `response_schema`; an incompatible pair raises an `ImportError` explaining which side to change.
+
 ### Configuration
 
 #### TRL_GRPO

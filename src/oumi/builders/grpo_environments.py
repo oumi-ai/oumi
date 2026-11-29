@@ -26,9 +26,61 @@ import json
 from collections.abc import Callable
 from typing import Any
 
+from packaging.version import Version
+
 from oumi.core.configs.environment_config import EnvironmentConfig
 from oumi.core.synthesis.tool_router import ToolRouter
 from oumi.core.types.tool_call import ToolResult
+
+
+def _version_problem(trl_version: str, transformers_version: str) -> str | None:
+    """Explain why tool calling cannot work on this pair, or return ``None``.
+
+    TRL 1.6 registers the legacy ``response_schema`` on the tokenizer;
+    transformers 5.15 stopped reading it, so parsing a tool call raises
+    ``AttributeError`` at generation time. TRL fixed this in 1.9, which is
+    above Oumi's ``trl`` ceiling, so the two pinned ranges conflict.
+    """
+    if Version(trl_version) < Version("1.9") and Version(transformers_version) >= (
+        Version("5.15")
+    ):
+        return (
+            f"GRPO tool calling is known broken with TRL {trl_version} and "
+            f"transformers {transformers_version}: TRL sets the legacy tokenizer "
+            "`response_schema`, which transformers 5.15 stopped reading, so every "
+            "tool call fails to parse. Use `transformers<5.15`, or upgrade to "
+            "`trl>=1.9` (which also needs a wider transformers range than Oumi "
+            "currently allows)."
+        )
+    return None
+
+
+def _check_runtime_dependencies() -> None:
+    """Fail early, with the fix, when the installed TRL/transformers cannot run this.
+
+    Kept as a runtime check rather than a dependency ceiling: Oumi supports a
+    wide transformers range, and tightening it for everyone to support one
+    feature would break unrelated users. The versions are only a problem when
+    tool calling is actually enabled.
+
+    ``jmespath`` is imported by TRL's GRPO trainer when tools are set. It is
+    optional here, so the error names the extra instead of an ImportError
+    surfacing from deep inside TRL.
+    """
+    try:
+        import jmespath  # noqa: F401
+    except ImportError as error:
+        raise ImportError(
+            "GRPO tool calling needs the `jmespath` package, which TRL imports "
+            "when tools are enabled. Install it with `pip install oumi[tools]`."
+        ) from error
+
+    import transformers
+    import trl
+
+    problem = _version_problem(trl.__version__, transformers.__version__)
+    if problem is not None:
+        raise ImportError(problem)
 
 
 class OumiEnvironmentAdapter:
@@ -81,6 +133,41 @@ def _render_result(result: ToolResult) -> str:
     return output if isinstance(output, str) else json.dumps(output)
 
 
+_JSON_SCHEMA_TYPES: dict[str, type] = {
+    "string": str,
+    "integer": int,
+    "number": float,
+    "boolean": bool,
+}
+
+
+def _python_type(schema: dict[str, Any] | None) -> Any:
+    """Map a JSON-schema type onto the Python type that renders back as it.
+
+    The environment validates calls against ``tool.parameters``, so the type
+    advertised to the model has to match it. Annotating every argument as
+    ``str`` told the model to send ``note_id="1"``, which then failed the
+    ``integer`` check. ``Any`` is the fallback: it renders a schema with no
+    ``type``, which accepts any JSON value rather than contradicting the tool.
+
+    Nested object properties cannot be expressed through a type hint, so they
+    degrade to ``dict``/``list``; the tool's own schema still validates them.
+    """
+    if not schema:
+        return Any
+    json_type = schema.get("type")
+    if isinstance(json_type, list):
+        # A union such as ["string", "null"]; take the non-null member.
+        json_type = next((name for name in json_type if name != "null"), None)
+    if json_type in _JSON_SCHEMA_TYPES:
+        return _JSON_SCHEMA_TYPES[json_type]
+    if json_type == "array":
+        return list[_python_type(schema.get("items"))]
+    if json_type == "object":
+        return dict[str, Any]
+    return Any
+
+
 def _make_tool(tool: Any) -> Callable[..., str]:
     """Build the method TRL exposes to the model for one Oumi tool.
 
@@ -98,13 +185,14 @@ def _make_tool(tool: Any) -> Callable[..., str]:
     parameters = tool.parameters or {}
     properties = parameters.get("properties") or {}
     required = set(parameters.get("required") or [])
+    types_by_name = {name: _python_type(schema) for name, schema in properties.items()}
 
     def call_tool(self: OumiEnvironmentAdapter, **kwargs: Any) -> str:
         results = self._router.route_batch([(tool_id, kwargs)])
         return _render_result(results[0])
 
     call_tool.__name__ = tool_id
-    call_tool.__annotations__ = {name: str for name in properties}
+    call_tool.__annotations__ = dict(types_by_name)
     call_tool.__annotations__["return"] = str
     call_tool.__signature__ = inspect.Signature(  # type: ignore[attr-defined]
         [
@@ -114,7 +202,7 @@ def _make_tool(tool: Any) -> Callable[..., str]:
                     name,
                     inspect.Parameter.POSITIONAL_OR_KEYWORD,
                     default=inspect.Parameter.empty if name in required else None,
-                    annotation=str,
+                    annotation=types_by_name[name],
                 )
                 for name in properties
             ],
@@ -158,6 +246,7 @@ def build_environment_factory(config_path: str) -> Callable[[], OumiEnvironmentA
     each adapter across steps, so an adapter keeps its own template router and
     rebuilds rollout state from it in ``reset()``.
     """
+    _check_runtime_dependencies()
 
     def factory() -> OumiEnvironmentAdapter:
         env_config = EnvironmentConfig.from_yaml(config_path)
