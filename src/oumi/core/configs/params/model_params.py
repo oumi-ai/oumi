@@ -166,8 +166,9 @@ class ModelParams(BaseParams):
 
     chat_template_kwargs: dict[str, Any] | None = None
     """Additional keyword args to pass to the chat template renderer.
-    Currently, it is only used by the vLLM inference engine to pass additional kwargs
-    for generation of assistant messages.
+
+    Applied wherever the tokenizer renders a chat template, in training and
+    inference, so a model trains and generates under the same template arguments.
     """
 
     attn_implementation: str | None = None

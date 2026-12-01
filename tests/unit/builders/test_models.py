@@ -1,6 +1,6 @@
 import json
 from unittest import mock
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import pytest
 from torch import nn
@@ -253,6 +253,41 @@ def test_find_model_hf_config_logs_unused_kwargs():
         mock_logger.warning.assert_called_once_with(
             f"Unused kwargs found in 'test-model' config: {unused_kwargs}."
         )
+
+
+def test_build_tokenizer_renders_chat_templates_with_chat_template_kwargs():
+    """Training renders with model.chat_template_kwargs, as inference does."""
+    tokenizer = Mock()
+    tokenizer.pad_token = "<pad>"
+    tokenizer.pad_token_id = 0
+    tokenizer.chat_template = "test template"
+    render = tokenizer.apply_chat_template
+
+    with (
+        patch(
+            "oumi.builders.models.find_internal_model_config_using_model_name"
+        ) as mock_find_internal_config,
+        patch(
+            "oumi.builders.models.transformers.AutoTokenizer.from_pretrained"
+        ) as mock_from_pretrained,
+    ):
+        mock_find_internal_config.return_value = None
+        mock_from_pretrained.return_value = tokenizer
+
+        result = build_tokenizer(
+            ModelParams(
+                model_name="test-model",
+                chat_template_kwargs={"reasoning_effort": "none"},
+            )
+        )
+
+    messages = [{"role": "user", "content": "hi"}]
+    result.apply_chat_template(messages, tokenize=False)
+    result.apply_chat_template(messages, reasoning_effort="high")
+    assert render.call_args_list == [
+        call(messages, tokenize=False, reasoning_effort="none"),
+        call(messages, reasoning_effort="high"),
+    ]
 
 
 def test_build_tokenizer_passes_model_revision_to_hf_loads():
