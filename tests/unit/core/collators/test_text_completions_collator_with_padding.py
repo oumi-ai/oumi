@@ -291,6 +291,7 @@ def make_span_collator(
     *,
     tool_bracket: bool = False,
     train_on_tool_response_opener: bool = False,
+    train_on_response_template: bool = False,
     instruction_template: str | None = None,
 ) -> TextCompletionsCollatorWithPadding:
     """Span collator, optionally configured with the tool-result bracket.
@@ -308,6 +309,7 @@ def make_span_collator(
         tool_response_template=_TOOL_OPEN_STR if tool_bracket else None,
         end_of_tool_response_template=_TOOL_CLOSE_STR if tool_bracket else None,
         train_on_tool_response_opener=train_on_tool_response_opener,
+        train_on_response_template=train_on_response_template,
     )
 
 
@@ -340,6 +342,19 @@ def test_span_single_turn_content_is_unmasked():
     assert labels[n_prefix : n_prefix + len(content)] == content
     # EOT tokens are unmasked (model learns to produce the stop token)
     assert labels[n_prefix + len(content) : n_prefix + len(content) + len(eot)] == eot
+
+
+def test_span_train_on_response_template_keeps_the_opener():
+    """A model that emits its own assistant opener learns to produce it."""
+    resp, eot = get_template_token_ids()
+    prefix = [_SENTINELS[0], _SENTINELS[1]]
+    content = [_SENTINELS[2], _SENTINELS[3]]
+    seq = flat(prefix, resp, content, eot)
+
+    labels = get_span_labels(make_span_collator(train_on_response_template=True), seq)
+
+    assert all(v == IGNORE for v in labels[: len(prefix)])
+    assert labels[len(prefix) :] == flat(resp, content, eot)
 
 
 # ---------------------------------------------------------------------------
