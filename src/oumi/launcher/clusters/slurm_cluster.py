@@ -54,8 +54,8 @@ _ALLOCATION_SETUP = "\n".join(
     [
         f'job_dir="{_ALLOCATION_NODE_DIR.format(job_id="$SLURM_JOB_ID")}"',
         'if [ "${SLURM_JOB_NUM_NODES:-1}" -gt 1 ]; then',
-        "  srun --overlap --ntasks-per-node=1 --gres=none"
-        ' mkdir -m 700 "$job_dir" || exit 1',
+        "  srun --overlap --ntasks-per-node=1 --gres=none \\",
+        '    mkdir -m 700 "$job_dir" || exit 1',
         "else",
         '  mkdir -m 700 "$job_dir" || exit 1',
         "fi",
