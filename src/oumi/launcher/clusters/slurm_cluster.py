@@ -29,20 +29,75 @@ from oumi.utils.logging import logger
 
 _OUMI_SLURM_CONNECTIONS = "OUMI_SLURM_CONNECTIONS"
 
-# Directory, relative to the home directory, that `SlurmCluster.start_job` copies
-# a job into for the allocation with the given job ID.
-_ALLOCATION_DIR = "oumi_launcher/allocation_{job_id}"
+# Directory, relative to the controller's home directory, where
+# `SlurmCluster.start_job` gathers a job for the allocation with the given job ID.
+# It is kept after the job is broadcast, as a record of the started job.
+_ALLOCATION_STAGING_DIR = "oumi_launcher/allocation_{job_id}"
 
-# The run commands of an allocation: wait until `SlurmCluster.start_job` has
-# written a job script, then run it in place of this script, so the allocation's
-# Slurm state and log become those of the job.
-_ALLOCATION_RUN = "\n".join(
+# Node-local directory of an allocation, created by the allocation with mode 700
+# before its setup runs. `start_job` broadcasts the job into it, with `sbcast`, as
+# `job.tgz` and then an empty `ready` marker.
+_ALLOCATION_NODE_DIR = "/tmp/oumi_allocation_{job_id}"
+
+# Archive of the job's file mounts, inside the job archive, with paths relative
+# to `/`.
+_FILE_MOUNTS_ARCHIVE = "oumi_file_mounts.tgz"
+
+# How many times `start_job` tries the first broadcast, 5 seconds apart, while
+# the allocation may not have created its directory yet.
+_BROADCAST_ATTEMPTS = 12
+
+# The first setup commands of an allocation: create its private node-local
+# directory, failing if the path exists, and remove it when the allocation ends.
+# On a multi-node allocation, every node gets the directory.
+_ALLOCATION_SETUP = "\n".join(
     [
-        f'job_dir="$HOME/{_ALLOCATION_DIR.format(job_id="$SLURM_JOB_ID")}"',
-        'while [ ! -f "$job_dir/oumi_job.sh" ]; do sleep 5; done',
-        'cd "$job_dir" && exec bash oumi_job.sh',
+        f'job_dir="{_ALLOCATION_NODE_DIR.format(job_id="$SLURM_JOB_ID")}"',
+        'if [ "${SLURM_JOB_NUM_NODES:-1}" -gt 1 ]; then',
+        "  srun --overlap --ntasks-per-node=1 --gres=none \\",
+        '    mkdir -m 700 "$job_dir" || exit 1',
+        "else",
+        '  mkdir -m 700 "$job_dir" || exit 1',
+        "fi",
+        "trap 'rm -rf \"$job_dir\"' EXIT",
     ]
 )
+
+# Succeeds if the file is a regular file of the job's user and not a symlink.
+_OWN_FILE = '[ -f "{0}" ] && [ -O "{0}" ] && [ ! -L "{0}" ]'
+
+# The run commands of an allocation: wait until `SlurmCluster.start_job` has
+# broadcast a job, check and extract it, then run it, so the allocation's Slurm
+# state and log become those of the job. File mounts are extracted under `/`
+# only if they hold just files and directories, with no absolute or `..` paths.
+_ALLOCATION_RUN = "\n".join(
+    [
+        'while [ ! -e "$job_dir/ready" ]; do sleep 5; done',
+        f"{_OWN_FILE.format('$job_dir/ready')} || exit 1",
+        f"{_OWN_FILE.format('$job_dir/job.tgz')} || exit 1",
+        'mkdir "$job_dir/work" && tar -xzf "$job_dir/job.tgz" -C "$job_dir/work" \\',
+        "  || exit 1",
+        f'mounts="$job_dir/work/{_FILE_MOUNTS_ARCHIVE}"',
+        'if [ -e "$mounts" ]; then',
+        f"  {_OWN_FILE.format('$mounts')} || exit 1",
+        "  tar -tzvf \"$mounts\" | cut -c1 | grep -qv '[-d]' && exit 1",
+        "  tar -tzf \"$mounts\" | grep -qE '^/|(^|/)\\.\\.(/|$)' && exit 1",
+        '  tar -xzf "$mounts" -C / || exit 1',
+        "fi",
+        'cd "$job_dir/work" && bash oumi_job.sh',
+    ]
+)
+
+
+def _from_root(remote_path: str) -> str:
+    """Returns a controller path relative to `/`, as a shell word."""
+    if remote_path == "~":
+        return '"${HOME#/}"'
+    if remote_path.startswith("~/"):
+        return f'"${{HOME#/}}"/{remote_path[2:]}'
+    if remote_path.startswith("/"):
+        return remote_path.lstrip("/")
+    return f'"${{HOME#/}}"/{remote_path}'
 
 
 def _format_date(date: datetime) -> str:
@@ -391,19 +446,28 @@ class SlurmCluster(BaseCluster):
         """
         run_lines = job.run.strip().split("\n")
         sbatch_lines = run_lines[: _last_sbatch_line(run_lines) + 1]
+        setup_lines = job.setup.strip().split("\n") if job.setup else []
+        setup_sbatch = _last_sbatch_line(setup_lines) + 1
+        setup = "\n".join(
+            setup_lines[:setup_sbatch]
+            + [_ALLOCATION_SETUP]
+            + setup_lines[setup_sbatch:]
+        )
         return self.run_job(
-            replace(job, run="\n".join(sbatch_lines + [_ALLOCATION_RUN]))
+            replace(job, setup=setup, run="\n".join(sbatch_lines + [_ALLOCATION_RUN]))
         )
 
     def start_job(self, allocation_id: str, job: JobConfig) -> JobStatus:
         """Starts a job in an allocation made by `allocate`.
 
-        The job's working directory and file mounts are copied, and its envs,
-        setup and run commands are run in the allocation as `run_job` would run
-        them in a new job. `#SBATCH` directives in the job have no effect: the
-        allocation's resources apply. Only one job can be started in an
-        allocation; it ends when the job ends, with the job's outcome as its
-        state.
+        The job's working directory, file mounts and script are gathered on the
+        controller, archived, and broadcast with `sbcast` into the allocation's
+        private node-local directory on every node, where its envs, setup and run
+        commands are run as `run_job` would run them in a new job. File mounts are also
+        copied to the controller, as `run_job` does. `#SBATCH` directives in the
+        job have no effect: the allocation's resources apply. Only one job can be
+        started in an allocation; it ends when the job ends, with the job's
+        outcome as its state.
 
         Args:
             allocation_id: The ID of the status returned by `allocate`.
@@ -416,13 +480,36 @@ class SlurmCluster(BaseCluster):
         allocation = self.get_job(allocation_id)
         if allocation is None or allocation.done:
             raise RuntimeError(f"Allocation {allocation_id} is not active.")
-        job_dir = Path(f"~/{_ALLOCATION_DIR.format(job_id=allocation_id)}")
-        self._copy_job_files(job, job_dir)
-        # Write the script under another name and rename it, so the allocation
-        # never runs a partly written script.
-        script_path = job_dir / "oumi_job.sh"
-        self._client.put(_create_job_script(job), f"{script_path}.tmp")
-        result = self._client.run_commands([f"mv {script_path}.tmp {script_path}"])
+        staging_dir = Path(f"~/{_ALLOCATION_STAGING_DIR.format(job_id=allocation_id)}")
+        node_dir = _ALLOCATION_NODE_DIR.format(job_id=allocation_id)
+        self._copy_job_files(job, staging_dir)
+        self._client.put(_create_job_script(job), str(staging_dir / "oumi_job.sh"))
+        commands = []
+        if job.file_mounts:
+            mounts = " ".join(_from_root(path) for path in job.file_mounts)
+            # -h stores what symlinks point to, as the allocation refuses links.
+            commands.append(
+                f"tar -czhf {staging_dir}/{_FILE_MOUNTS_ARCHIVE} -C / {mounts}"
+            )
+        # Broadcast the ready marker last, so the allocation never extracts a
+        # partly broadcast archive.
+        sbcast = f"sbcast --force --jobid={allocation_id}"
+        commands += [
+            f"tar -czf {staging_dir}.tgz -C {staging_dir} .",
+            f"(for i in $(seq {_BROADCAST_ATTEMPTS}); do"
+            f" {sbcast} {staging_dir}.tgz {node_dir}/job.tgz && exit 0;"
+            " sleep 5; done; exit 1)",
+            f"touch {staging_dir}.ready",
+            f"{sbcast} {staging_dir}.ready {node_dir}/ready",
+        ]
+        result = self._client.run_commands(
+            [
+                " && ".join(commands),
+                "status=$?",
+                f"rm -f {staging_dir}.tgz {staging_dir}.ready",
+                "exit $status",
+            ]
+        )
         if result.exit_code != 0:
             raise RuntimeError(f"Failed to start job. stderr: {result.stderr}")
         return allocation
