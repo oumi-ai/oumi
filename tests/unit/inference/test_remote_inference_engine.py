@@ -5036,6 +5036,65 @@ async def test_generate_failure_cancels_the_other_requests():
         assert other_cancelled.is_set()
 
 
+def _polite_one_worker_engine() -> RemoteInferenceEngine:
+    # Adaptive concurrency is on by default, so its semaphore outlives generate().
+    return RemoteInferenceEngine(
+        model_params=_get_default_model_params(),
+        remote_params=RemoteParams(
+            api_url=_TARGET_SERVER, num_workers=1, politeness_policy=1.0
+        ),
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_failed_generate_leaves_the_engine_usable():
+    async def _respond(url, **kwargs):
+        if kwargs["json"]["messages"][0]["content"] == "fail":
+            return CallbackResult(
+                status=400, payload={"error": {"message": "bad request"}}
+            )
+        return CallbackResult(status=200, payload=_assistant_payload("ok"))
+
+    with aioresponses() as m:
+        m.post(_TARGET_SERVER, callback=_respond, repeat=True)
+        engine = _polite_one_worker_engine()
+        failing = Conversation(messages=[Message(role=Role.USER, content="fail")])
+        waiting = Conversation(messages=[Message(role=Role.USER, content="hi")])
+        # The second request is cancelled while it waits out the politeness delay.
+        with pytest.raises(APIStatusError):
+            await asyncio.wait_for(engine.generate([failing, waiting]), timeout=10)
+
+        result = await asyncio.wait_for(engine.generate([waiting]), timeout=10)
+
+    assert result[0].messages[-1].content == "ok"
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_generate_leaves_the_engine_usable():
+    first_answered = asyncio.Event()
+
+    async def _respond(url, **kwargs):
+        first_answered.set()
+        return CallbackResult(status=200, payload=_assistant_payload("ok"))
+
+    with aioresponses() as m:
+        m.post(_TARGET_SERVER, callback=_respond, repeat=True)
+        engine = _polite_one_worker_engine()
+        first = Conversation(messages=[Message(role=Role.USER, content="a")])
+        second = Conversation(messages=[Message(role=Role.USER, content="b")])
+        task = asyncio.create_task(engine.generate([first, second]))
+        await asyncio.wait_for(first_answered.wait(), timeout=5)
+        # The second request now waits out the politeness delay; cancel it there.
+        await asyncio.sleep(0.2)
+        task.cancel()
+        await asyncio.wait([task])
+        assert task.cancelled()
+
+        result = await asyncio.wait_for(engine.generate([first]), timeout=10)
+
+    assert result[0].messages[-1].content == "ok"
+
+
 @pytest.mark.asyncio
 async def test_generate_runs_on_injected_session_and_leaves_it_open():
     async with aiohttp.ClientSession() as session:

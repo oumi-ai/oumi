@@ -71,8 +71,10 @@ class AdaptiveSemaphore:
         try:
             await waiter_future
         except asyncio.CancelledError:
-            # Remove cancelled waiter
-            await self._remove_waiter_from_queue(waiter_future)
+            # A release may have handed this waiter a permit just before the
+            # cancellation reached it. Give that permit back, or it is lost.
+            if waiter_future.done() and not waiter_future.cancelled():
+                await AdaptiveSemaphore._release_async(self)
             raise
         finally:
             await self._remove_waiter_from_queue(waiter_future)
@@ -180,9 +182,17 @@ class PoliteAdaptiveSemaphore(AdaptiveSemaphore):
         If the queue is empty, no wait is needed.
         """
         await super().acquire()
+        start_time = self._queue[0] if self._queue else -1
         wait_time = self._get_wait_time()
         if wait_time > 0:
-            await asyncio.sleep(wait_time)
+            try:
+                await asyncio.sleep(wait_time)
+            except asyncio.CancelledError:
+                # The permit was taken before the wait. Put the start time back
+                # and return the permit, or a cancelled task keeps it for good.
+                self._queue.appendleft(start_time)
+                await AdaptiveSemaphore._release_async(self)
+                raise
 
     async def _release_async(self):
         """Releases the semaphore.
