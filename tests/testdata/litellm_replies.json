@@ -1,0 +1,1008 @@
+{
+ "litellm_version": "1.112.0",
+ "anthropic_empty_thinking": {
+  "model": "anthropic/claude-opus-5-5",
+  "reply": {
+   "content": "Step 1 needs four lookups that don't depend on each other, so I'll run them all at once.",
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 2,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"city\": \"Paris\"}",
+      "name": "get_weather"
+     },
+     "id": "toolu_016bQV3PNcbriC8s7QZWFDbh",
+     "type": "function"
+    },
+    {
+     "index": 3,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"city\": \"Paris\"}",
+      "name": "get_population"
+     },
+     "id": "toolu_011uzFdSje34uKc2zHfM3b3y",
+     "type": "function"
+    },
+    {
+     "index": 4,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"city\": \"Tokyo\"}",
+      "name": "get_weather"
+     },
+     "id": "toolu_013ardLZhTdySEtnv1gPhyou",
+     "type": "function"
+    },
+    {
+     "index": 5,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"city\": \"Tokyo\"}",
+      "name": "get_population"
+     },
+     "id": "toolu_01Askq1yyfTj28Fwn6gQFwt3",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "reasoning_content": "",
+   "thinking_blocks": [
+    {
+     "type": "thinking",
+     "thinking": "",
+     "signature": "CAQSrgUKEAgUGAI4AUIIdGhpbmtpbmcSDGdcS8lP0Dj7hUbXjBoMIDbSnlicGybOVeAHIjA8CqI0RTkDzjXOUZ4pAO0uPFvjkenCqdcdV0WgaydgMVZRs4cqvgasN3bGalBYGF4qywQTECsybBd7y76COdI7gVWQW/NhQBIyT4Wq8YK/EBHKpzzumeoSTNJYKB3e4XdHmyXuEU8QbkZyWEeM3zJJey/LvR4b7tOWtVA6pPAQv/ou8Cayqc3hJcV66hIngf4iqCIKPMhLXgqwd/PCkH3dXKoTshP522mxGRnzbJSOgFFbEPvEtqgc8qglHZb6cIgaSS2GMshskUbCmVop+l0ipo3Gsop5ga68RQkVn8tfRl4Rd2AXARNOZPRjzOPn5+AkBFCbwadcrxgmzCb6UW+8Qt1OkFtqiMZ9iAzjXSe6GLuICeZE/sRDuWyAPhWKB1fWlRoUKrFSr+RYoWsyQsppFGOAGBaf4TWjo21u8FA8rMkbwiiMLuY4A4ahRrDo5u3dTgztvfNFR56/P62vzCkVB1xDvkuQ27KlyXGPppacH5PYLG/Wy+oxkKpEpCS34gu8yUPbEkMNF3HNn2szHSfIiVabGsJojFDdQ3feCNlFm3qcbZRv6Uz1MfSsC0BSBJmBmG27IXugkQkcPcnEuA0b0B7kJOjDW+I4FJPWLpCXACTe8uptHJ4y1F65C7LNm9A1LpBxJ7RNp7uwCryf95KZtJXgRJWyTJYVsvDJtwW2MeqNLyOWOld+RqVjUnh+KPQmMkIrbVkuDuKUuZITKrkWrqcxTePO8CzBH8KFsSNU+UF8MVJWkM8ILD/NdVVi0/p/DL1Hg1ZjLdkTVEVVRa+Vy41OAmj3Ezvt3/b7Ytj9sFiiYIRExgKbbT5eqlBc9T1Zt7o5TYrSfA3GH7BPHhgB"
+    }
+   ],
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "CAQSrgUKEAgUGAI4AUIIdGhpbmtpbmcSDGdcS8lP0Dj7hUbXjBoMIDbSnlicGybOVeAHIjA8CqI0RTkDzjXOUZ4pAO0uPFvjkenCqdcdV0WgaydgMVZRs4cqvgasN3bGalBYGF4qywQTECsybBd7y76COdI7gVWQW/NhQBIyT4Wq8YK/EBHKpzzumeoSTNJYKB3e4XdHmyXuEU8QbkZyWEeM3zJJey/LvR4b7tOWtVA6pPAQv/ou8Cayqc3hJcV66hIngf4iqCIKPMhLXgqwd/PCkH3dXKoTshP522mxGRnzbJSOgFFbEPvEtqgc8qglHZb6cIgaSS2GMshskUbCmVop+l0ipo3Gsop5ga68RQkVn8tfRl4Rd2AXARNOZPRjzOPn5+AkBFCbwadcrxgmzCb6UW+8Qt1OkFtqiMZ9iAzjXSe6GLuICeZE/sRDuWyAPhWKB1fWlRoUKrFSr+RYoWsyQsppFGOAGBaf4TWjo21u8FA8rMkbwiiMLuY4A4ahRrDo5u3dTgztvfNFR56/P62vzCkVB1xDvkuQ27KlyXGPppacH5PYLG/Wy+oxkKpEpCS34gu8yUPbEkMNF3HNn2szHSfIiVabGsJojFDdQ3feCNlFm3qcbZRv6Uz1MfSsC0BSBJmBmG27IXugkQkcPcnEuA0b0B7kJOjDW+I4FJPWLpCXACTe8uptHJ4y1F65C7LNm9A1LpBxJ7RNp7uwCryf95KZtJXgRJWyTJYVsvDJtwW2MeqNLyOWOld+RqVjUnh+KPQmMkIrbVkuDuKUuZITKrkWrqcxTePO8CzBH8KFsSNU+UF8MVJWkM8ILD/NdVVi0/p/DL1Hg1ZjLdkTVEVVRa+Vy41OAmj3Ezvt3/b7Ytj9sFiiYIRExgKbbT5eqlBc9T1Zt7o5TYrSfA3GH7BPHhgB"
+     }
+    ]
+   }
+  },
+  "raw_content": [
+   {
+    "type": "thinking",
+    "thinking": "",
+    "signature": "CAQSrgUKEAgUGAI4AUIIdGhpbmtpbmcSDGdcS8lP0Dj7hUbXjBoMIDbSnlicGybOVeAHIjA8CqI0RTkDzjXOUZ4pAO0uPFvjkenCqdcdV0WgaydgMVZRs4cqvgasN3bGalBYGF4qywQTECsybBd7y76COdI7gVWQW/NhQBIyT4Wq8YK/EBHKpzzumeoSTNJYKB3e4XdHmyXuEU8QbkZyWEeM3zJJey/LvR4b7tOWtVA6pPAQv/ou8Cayqc3hJcV66hIngf4iqCIKPMhLXgqwd/PCkH3dXKoTshP522mxGRnzbJSOgFFbEPvEtqgc8qglHZb6cIgaSS2GMshskUbCmVop+l0ipo3Gsop5ga68RQkVn8tfRl4Rd2AXARNOZPRjzOPn5+AkBFCbwadcrxgmzCb6UW+8Qt1OkFtqiMZ9iAzjXSe6GLuICeZE/sRDuWyAPhWKB1fWlRoUKrFSr+RYoWsyQsppFGOAGBaf4TWjo21u8FA8rMkbwiiMLuY4A4ahRrDo5u3dTgztvfNFR56/P62vzCkVB1xDvkuQ27KlyXGPppacH5PYLG/Wy+oxkKpEpCS34gu8yUPbEkMNF3HNn2szHSfIiVabGsJojFDdQ3feCNlFm3qcbZRv6Uz1MfSsC0BSBJmBmG27IXugkQkcPcnEuA0b0B7kJOjDW+I4FJPWLpCXACTe8uptHJ4y1F65C7LNm9A1LpBxJ7RNp7uwCryf95KZtJXgRJWyTJYVsvDJtwW2MeqNLyOWOld+RqVjUnh+KPQmMkIrbVkuDuKUuZITKrkWrqcxTePO8CzBH8KFsSNU+UF8MVJWkM8ILD/NdVVi0/p/DL1Hg1ZjLdkTVEVVRa+Vy41OAmj3Ezvt3/b7Ytj9sFiiYIRExgKbbT5eqlBc9T1Zt7o5TYrSfA3GH7BPHhgB"
+   },
+   {
+    "type": "text",
+    "text": "Step 1 needs four lookups that don't depend on each other, so I'll run them all at once."
+   },
+   {
+    "type": "tool_use",
+    "id": "toolu_016bQV3PNcbriC8s7QZWFDbh",
+    "name": "get_weather",
+    "input": {
+     "city": "Paris"
+    },
+    "caller": {
+     "type": "direct"
+    }
+   },
+   {
+    "type": "tool_use",
+    "id": "toolu_011uzFdSje34uKc2zHfM3b3y",
+    "name": "get_population",
+    "input": {
+     "city": "Paris"
+    },
+    "caller": {
+     "type": "direct"
+    }
+   },
+   {
+    "type": "tool_use",
+    "id": "toolu_013ardLZhTdySEtnv1gPhyou",
+    "name": "get_weather",
+    "input": {
+     "city": "Tokyo"
+    },
+    "caller": {
+     "type": "direct"
+    }
+   },
+   {
+    "type": "tool_use",
+    "id": "toolu_01Askq1yyfTj28Fwn6gQFwt3",
+    "name": "get_population",
+    "input": {
+     "city": "Tokyo"
+    },
+    "caller": {
+     "type": "direct"
+    }
+   }
+  ],
+  "sent_content": [
+   {
+    "type": "thinking",
+    "thinking": "",
+    "signature": "CAQSrgUKEAgUGAI4AUIIdGhpbmtpbmcSDGdcS8lP0Dj7hUbXjBoMIDbSnlicGybOVeAHIjA8CqI0RTkDzjXOUZ4pAO0uPFvjkenCqdcdV0WgaydgMVZRs4cqvgasN3bGalBYGF4qywQTECsybBd7y76COdI7gVWQW/NhQBIyT4Wq8YK/EBHKpzzumeoSTNJYKB3e4XdHmyXuEU8QbkZyWEeM3zJJey/LvR4b7tOWtVA6pPAQv/ou8Cayqc3hJcV66hIngf4iqCIKPMhLXgqwd/PCkH3dXKoTshP522mxGRnzbJSOgFFbEPvEtqgc8qglHZb6cIgaSS2GMshskUbCmVop+l0ipo3Gsop5ga68RQkVn8tfRl4Rd2AXARNOZPRjzOPn5+AkBFCbwadcrxgmzCb6UW+8Qt1OkFtqiMZ9iAzjXSe6GLuICeZE/sRDuWyAPhWKB1fWlRoUKrFSr+RYoWsyQsppFGOAGBaf4TWjo21u8FA8rMkbwiiMLuY4A4ahRrDo5u3dTgztvfNFR56/P62vzCkVB1xDvkuQ27KlyXGPppacH5PYLG/Wy+oxkKpEpCS34gu8yUPbEkMNF3HNn2szHSfIiVabGsJojFDdQ3feCNlFm3qcbZRv6Uz1MfSsC0BSBJmBmG27IXugkQkcPcnEuA0b0B7kJOjDW+I4FJPWLpCXACTe8uptHJ4y1F65C7LNm9A1LpBxJ7RNp7uwCryf95KZtJXgRJWyTJYVsvDJtwW2MeqNLyOWOld+RqVjUnh+KPQmMkIrbVkuDuKUuZITKrkWrqcxTePO8CzBH8KFsSNU+UF8MVJWkM8ILD/NdVVi0/p/DL1Hg1ZjLdkTVEVVRa+Vy41OAmj3Ezvt3/b7Ytj9sFiiYIRExgKbbT5eqlBc9T1Zt7o5TYrSfA3GH7BPHhgB"
+   },
+   {
+    "type": "text",
+    "text": "Step 1 needs four lookups that don't depend on each other, so I'll run them all at once."
+   },
+   {
+    "type": "tool_use",
+    "id": "toolu_016bQV3PNcbriC8s7QZWFDbh",
+    "name": "get_weather",
+    "input": {
+     "city": "Paris"
+    }
+   },
+   {
+    "type": "tool_use",
+    "id": "toolu_011uzFdSje34uKc2zHfM3b3y",
+    "name": "get_population",
+    "input": {
+     "city": "Paris"
+    }
+   },
+   {
+    "type": "tool_use",
+    "id": "toolu_013ardLZhTdySEtnv1gPhyou",
+    "name": "get_weather",
+    "input": {
+     "city": "Tokyo"
+    }
+   },
+   {
+    "type": "tool_use",
+    "id": "toolu_01Askq1yyfTj28Fwn6gQFwt3",
+    "name": "get_population",
+    "input": {
+     "city": "Tokyo"
+    }
+   }
+  ]
+ },
+ "anthropic_redacted_thinking": {
+  "model": "anthropic/claude-haiku-4-5",
+  "reply": {
+   "content": null,
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 1,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"city\": \"Paris\"}",
+      "name": "get_weather"
+     },
+     "id": "toolu_01VZuULuAjCFxmwNsfQ2vfKM",
+     "type": "function"
+    },
+    {
+     "index": 2,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"city\": \"Tokyo\"}",
+      "name": "get_weather"
+     },
+     "id": "toolu_01BMpsDa8ZUWKQnivj6jukeR",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "reasoning_content": "",
+   "thinking_blocks": [
+    {
+     "type": "redacted_thinking",
+     "data": "EvoDCrgBCBQYAipAF7QPW65bNXNC6knJvwpRXBbzRX2Zi7vsWSrnAsumeny2eYjcHNRLt58By1Ykp0XwjLJlfTBm7yqymuHWNywRUzIZY2xhdWRlLWhhaWt1LTQtNS0yMDI1MTAwMTgAQgh0aGlua2luZ1okMzM1N2RkM2YtYjY5Mi00ZmM4LWJhNDYtMjZkN2QwMzZkNGRjmgEbChljbGF1ZGUtaGFpa3UtNC01LTIwMjUxMDAxqAGAo77YBhIMbvambXjeI1o2YItZGgwImhi0xGiLvXmBA7wiMOEeRHUNemeDhrlNuzdkK5kBMw0tL7DR+zgTwO3Hd97PQm/vMvZHaDSzEI7ULO6PhyruAZ5gbQBjf6e7Bgi9vzcDyRD0TnKCO3U14VSo+r9uLG2R3QleE/sB6neme363JIsQE+pyIFbo+6vGtpnb3i8UVxTwsnoqAgeTzKRNSBg8fpgs8RC4F+nWYQgdevqu+V3TzOButzABQk4H7mtageMEQZmoZdhdfxICKxOJk9NvIFWcKg4iv51ZQcAMUHOdx/L9IulNgD26xIUyVEelOJEbMdsc00Gsd7ORvuPPt9Wn5DnebmJxBFpWAqhojpPl82gWV5vn0MpXuAY0V9Gsn4qgNbxGwn9dwHz/+V4g/34SoR/oqzjlGIelsRG0yRN6BL8YAQ=="
+    }
+   ],
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": [
+     {
+      "type": "redacted_thinking",
+      "data": "EvoDCrgBCBQYAipAF7QPW65bNXNC6knJvwpRXBbzRX2Zi7vsWSrnAsumeny2eYjcHNRLt58By1Ykp0XwjLJlfTBm7yqymuHWNywRUzIZY2xhdWRlLWhhaWt1LTQtNS0yMDI1MTAwMTgAQgh0aGlua2luZ1okMzM1N2RkM2YtYjY5Mi00ZmM4LWJhNDYtMjZkN2QwMzZkNGRjmgEbChljbGF1ZGUtaGFpa3UtNC01LTIwMjUxMDAxqAGAo77YBhIMbvambXjeI1o2YItZGgwImhi0xGiLvXmBA7wiMOEeRHUNemeDhrlNuzdkK5kBMw0tL7DR+zgTwO3Hd97PQm/vMvZHaDSzEI7ULO6PhyruAZ5gbQBjf6e7Bgi9vzcDyRD0TnKCO3U14VSo+r9uLG2R3QleE/sB6neme363JIsQE+pyIFbo+6vGtpnb3i8UVxTwsnoqAgeTzKRNSBg8fpgs8RC4F+nWYQgdevqu+V3TzOButzABQk4H7mtageMEQZmoZdhdfxICKxOJk9NvIFWcKg4iv51ZQcAMUHOdx/L9IulNgD26xIUyVEelOJEbMdsc00Gsd7ORvuPPt9Wn5DnebmJxBFpWAqhojpPl82gWV5vn0MpXuAY0V9Gsn4qgNbxGwn9dwHz/+V4g/34SoR/oqzjlGIelsRG0yRN6BL8YAQ=="
+     }
+    ]
+   }
+  },
+  "raw_content": [
+   {
+    "type": "redacted_thinking",
+    "data": "EvoDCrgBCBQYAipAF7QPW65bNXNC6knJvwpRXBbzRX2Zi7vsWSrnAsumeny2eYjcHNRLt58By1Ykp0XwjLJlfTBm7yqymuHWNywRUzIZY2xhdWRlLWhhaWt1LTQtNS0yMDI1MTAwMTgAQgh0aGlua2luZ1okMzM1N2RkM2YtYjY5Mi00ZmM4LWJhNDYtMjZkN2QwMzZkNGRjmgEbChljbGF1ZGUtaGFpa3UtNC01LTIwMjUxMDAxqAGAo77YBhIMbvambXjeI1o2YItZGgwImhi0xGiLvXmBA7wiMOEeRHUNemeDhrlNuzdkK5kBMw0tL7DR+zgTwO3Hd97PQm/vMvZHaDSzEI7ULO6PhyruAZ5gbQBjf6e7Bgi9vzcDyRD0TnKCO3U14VSo+r9uLG2R3QleE/sB6neme363JIsQE+pyIFbo+6vGtpnb3i8UVxTwsnoqAgeTzKRNSBg8fpgs8RC4F+nWYQgdevqu+V3TzOButzABQk4H7mtageMEQZmoZdhdfxICKxOJk9NvIFWcKg4iv51ZQcAMUHOdx/L9IulNgD26xIUyVEelOJEbMdsc00Gsd7ORvuPPt9Wn5DnebmJxBFpWAqhojpPl82gWV5vn0MpXuAY0V9Gsn4qgNbxGwn9dwHz/+V4g/34SoR/oqzjlGIelsRG0yRN6BL8YAQ=="
+   },
+   {
+    "type": "tool_use",
+    "id": "toolu_01VZuULuAjCFxmwNsfQ2vfKM",
+    "name": "get_weather",
+    "input": {
+     "city": "Paris"
+    },
+    "caller": {
+     "type": "direct"
+    }
+   },
+   {
+    "type": "tool_use",
+    "id": "toolu_01BMpsDa8ZUWKQnivj6jukeR",
+    "name": "get_weather",
+    "input": {
+     "city": "Tokyo"
+    },
+    "caller": {
+     "type": "direct"
+    }
+   }
+  ],
+  "sent_content": [
+   {
+    "type": "redacted_thinking",
+    "data": "EvoDCrgBCBQYAipAF7QPW65bNXNC6knJvwpRXBbzRX2Zi7vsWSrnAsumeny2eYjcHNRLt58By1Ykp0XwjLJlfTBm7yqymuHWNywRUzIZY2xhdWRlLWhhaWt1LTQtNS0yMDI1MTAwMTgAQgh0aGlua2luZ1okMzM1N2RkM2YtYjY5Mi00ZmM4LWJhNDYtMjZkN2QwMzZkNGRjmgEbChljbGF1ZGUtaGFpa3UtNC01LTIwMjUxMDAxqAGAo77YBhIMbvambXjeI1o2YItZGgwImhi0xGiLvXmBA7wiMOEeRHUNemeDhrlNuzdkK5kBMw0tL7DR+zgTwO3Hd97PQm/vMvZHaDSzEI7ULO6PhyruAZ5gbQBjf6e7Bgi9vzcDyRD0TnKCO3U14VSo+r9uLG2R3QleE/sB6neme363JIsQE+pyIFbo+6vGtpnb3i8UVxTwsnoqAgeTzKRNSBg8fpgs8RC4F+nWYQgdevqu+V3TzOButzABQk4H7mtageMEQZmoZdhdfxICKxOJk9NvIFWcKg4iv51ZQcAMUHOdx/L9IulNgD26xIUyVEelOJEbMdsc00Gsd7ORvuPPt9Wn5DnebmJxBFpWAqhojpPl82gWV5vn0MpXuAY0V9Gsn4qgNbxGwn9dwHz/+V4g/34SoR/oqzjlGIelsRG0yRN6BL8YAQ=="
+   },
+   {
+    "type": "tool_use",
+    "id": "toolu_01VZuULuAjCFxmwNsfQ2vfKM",
+    "name": "get_weather",
+    "input": {
+     "city": "Paris"
+    }
+   },
+   {
+    "type": "tool_use",
+    "id": "toolu_01BMpsDa8ZUWKQnivj6jukeR",
+    "name": "get_weather",
+    "input": {
+     "city": "Tokyo"
+    }
+   }
+  ]
+ },
+ "anthropic_summarized_thinking": {
+  "model": "anthropic/claude-opus-5-5",
+  "reply": {
+   "content": "Step 1 is done. For step 2, the Atlantis weather and the Paris photo don't depend on each other, so I'm requesting both together.",
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 2,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"city\": \"Atlantis\"}",
+      "name": "get_weather"
+     },
+     "id": "toolu_01TQ4FjcCLQp3SP2romiForE",
+     "type": "function"
+    },
+    {
+     "index": 3,
+     "caller": {
+      "type": "direct"
+     },
+     "function": {
+      "arguments": "{\"city\": \"Paris\"}",
+      "name": "get_city_photo"
+     },
+     "id": "toolu_01QA4P6Q4ptizcETz2XYEYmN",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "reasoning_content": "I'm treating the Atlantis weather lookup and the Paris photo search as two separate pieces of work that don't depend on each other, so I can run them at the same time.\n\n",
+   "thinking_blocks": [
+    {
+     "type": "thinking",
+     "thinking": "I'm treating the Atlantis weather lookup and the Paris photo search as two separate pieces of work that don't depend on each other, so I can run them at the same time.\n\n",
+     "signature": "CAQS8wUKEAgUGAI4AUIIdGhpbmtpbmcSDJpaZP/lWOQuIDBeLxoM9oYBj/6bikE20+8AIjAp7AI4D8bSSln6yeVryaW0+jprLqmBckN0jf8gnXOk3X0IbIkC6FT+JgzgJl7ZV9IqkAWOqzjxn779z492tEPhKpaZamlg4zDGOd+vOsZXBPOpm7BugkgoTulmCZHBn8V5I3AR3p0Sbw0PMubBr08NZsEfHQJaEydHuctyFQEvSC0ogprrxbvy+xITgkmv3Ib5EJybhG+OR/3HYi81V/BhuH4AogBpreVhClTLBAYwVSyXyBkviBw8pyTARkbWsEoDB2/X8AjgJrE+cNC+ex9cQ5eZavRDPUZ7AfJecYvIgRGR7pgvgSbmbAUu39gLRtnTt83TvnpNj5a8BNC7ngeMlFQ4yheDVoQKsdhj7uRR9lk6y215QGJ/KO4BReHsNtCOfsv0eCIcvKJJJ3hm7yTU85HlYualafTTnDuyc+/1qZw/JKOh1GdKYNXlyRH6t3Lf9QlN7vYPxH1p32CoF57YyKkJpK05wz59y7EQLO55rfwit/ESYfSKWcBtJvMJ+EB5J8atmv42vfLDi2jAtdx5DnY1Ao6QR4thk+HDRmZU1+/WN2cBeicnMUCCIY010Q6i0sH08amd5v/3yhpbp0nhBSduMjHJrh8+97Ag1BCQJmp+DBCTDTzSJ9Mc8wHVQIS6pnBTecYrHGkYmIaq8OgqkPPeuKDbG5nXyBs+YMCKdk0HI+Wrz1GW0YwYmv3uuuQM4TyXyWuwGirhqGIyf3tb6S5fhKlixJN+naaQ76zCwfb6+knDxA6O3bFDOa6eDQPY70qPQ76Ar9R+mBdWpoWr31nMOqMAQCV9gzaS1dPOmfuxhOfd2Qjm3QJ9TbetKEaJ8/YRF63Y8c99BDUUD9S0BcBnYTGQfSi5YrXHBxlbR4owmDXyezl80EGBYagFUwtF8kGbZIE8aM9B/4FXmjsJiyFFSl7YTmN3XyU+VZV93LEADRgB"
+    }
+   ],
+   "provider_specific_fields": {
+    "citations": null,
+    "thinking_blocks": [
+     {
+      "type": "thinking",
+      "thinking": "I'm treating the Atlantis weather lookup and the Paris photo search as two separate pieces of work that don't depend on each other, so I can run them at the same time.\n\n",
+      "signature": "CAQS8wUKEAgUGAI4AUIIdGhpbmtpbmcSDJpaZP/lWOQuIDBeLxoM9oYBj/6bikE20+8AIjAp7AI4D8bSSln6yeVryaW0+jprLqmBckN0jf8gnXOk3X0IbIkC6FT+JgzgJl7ZV9IqkAWOqzjxn779z492tEPhKpaZamlg4zDGOd+vOsZXBPOpm7BugkgoTulmCZHBn8V5I3AR3p0Sbw0PMubBr08NZsEfHQJaEydHuctyFQEvSC0ogprrxbvy+xITgkmv3Ib5EJybhG+OR/3HYi81V/BhuH4AogBpreVhClTLBAYwVSyXyBkviBw8pyTARkbWsEoDB2/X8AjgJrE+cNC+ex9cQ5eZavRDPUZ7AfJecYvIgRGR7pgvgSbmbAUu39gLRtnTt83TvnpNj5a8BNC7ngeMlFQ4yheDVoQKsdhj7uRR9lk6y215QGJ/KO4BReHsNtCOfsv0eCIcvKJJJ3hm7yTU85HlYualafTTnDuyc+/1qZw/JKOh1GdKYNXlyRH6t3Lf9QlN7vYPxH1p32CoF57YyKkJpK05wz59y7EQLO55rfwit/ESYfSKWcBtJvMJ+EB5J8atmv42vfLDi2jAtdx5DnY1Ao6QR4thk+HDRmZU1+/WN2cBeicnMUCCIY010Q6i0sH08amd5v/3yhpbp0nhBSduMjHJrh8+97Ag1BCQJmp+DBCTDTzSJ9Mc8wHVQIS6pnBTecYrHGkYmIaq8OgqkPPeuKDbG5nXyBs+YMCKdk0HI+Wrz1GW0YwYmv3uuuQM4TyXyWuwGirhqGIyf3tb6S5fhKlixJN+naaQ76zCwfb6+knDxA6O3bFDOa6eDQPY70qPQ76Ar9R+mBdWpoWr31nMOqMAQCV9gzaS1dPOmfuxhOfd2Qjm3QJ9TbetKEaJ8/YRF63Y8c99BDUUD9S0BcBnYTGQfSi5YrXHBxlbR4owmDXyezl80EGBYagFUwtF8kGbZIE8aM9B/4FXmjsJiyFFSl7YTmN3XyU+VZV93LEADRgB"
+     }
+    ]
+   }
+  },
+  "raw_content": [
+   {
+    "type": "thinking",
+    "thinking": "I'm treating the Atlantis weather lookup and the Paris photo search as two separate pieces of work that don't depend on each other, so I can run them at the same time.\n\n",
+    "signature": "CAQS8wUKEAgUGAI4AUIIdGhpbmtpbmcSDJpaZP/lWOQuIDBeLxoM9oYBj/6bikE20+8AIjAp7AI4D8bSSln6yeVryaW0+jprLqmBckN0jf8gnXOk3X0IbIkC6FT+JgzgJl7ZV9IqkAWOqzjxn779z492tEPhKpaZamlg4zDGOd+vOsZXBPOpm7BugkgoTulmCZHBn8V5I3AR3p0Sbw0PMubBr08NZsEfHQJaEydHuctyFQEvSC0ogprrxbvy+xITgkmv3Ib5EJybhG+OR/3HYi81V/BhuH4AogBpreVhClTLBAYwVSyXyBkviBw8pyTARkbWsEoDB2/X8AjgJrE+cNC+ex9cQ5eZavRDPUZ7AfJecYvIgRGR7pgvgSbmbAUu39gLRtnTt83TvnpNj5a8BNC7ngeMlFQ4yheDVoQKsdhj7uRR9lk6y215QGJ/KO4BReHsNtCOfsv0eCIcvKJJJ3hm7yTU85HlYualafTTnDuyc+/1qZw/JKOh1GdKYNXlyRH6t3Lf9QlN7vYPxH1p32CoF57YyKkJpK05wz59y7EQLO55rfwit/ESYfSKWcBtJvMJ+EB5J8atmv42vfLDi2jAtdx5DnY1Ao6QR4thk+HDRmZU1+/WN2cBeicnMUCCIY010Q6i0sH08amd5v/3yhpbp0nhBSduMjHJrh8+97Ag1BCQJmp+DBCTDTzSJ9Mc8wHVQIS6pnBTecYrHGkYmIaq8OgqkPPeuKDbG5nXyBs+YMCKdk0HI+Wrz1GW0YwYmv3uuuQM4TyXyWuwGirhqGIyf3tb6S5fhKlixJN+naaQ76zCwfb6+knDxA6O3bFDOa6eDQPY70qPQ76Ar9R+mBdWpoWr31nMOqMAQCV9gzaS1dPOmfuxhOfd2Qjm3QJ9TbetKEaJ8/YRF63Y8c99BDUUD9S0BcBnYTGQfSi5YrXHBxlbR4owmDXyezl80EGBYagFUwtF8kGbZIE8aM9B/4FXmjsJiyFFSl7YTmN3XyU+VZV93LEADRgB"
+   },
+   {
+    "type": "text",
+    "text": "Step 1 is done. For step 2, the Atlantis weather and the Paris photo don't depend on each other, so I'm requesting both together."
+   },
+   {
+    "type": "tool_use",
+    "id": "toolu_01TQ4FjcCLQp3SP2romiForE",
+    "name": "get_weather",
+    "input": {
+     "city": "Atlantis"
+    },
+    "caller": {
+     "type": "direct"
+    }
+   },
+   {
+    "type": "tool_use",
+    "id": "toolu_01QA4P6Q4ptizcETz2XYEYmN",
+    "name": "get_city_photo",
+    "input": {
+     "city": "Paris"
+    },
+    "caller": {
+     "type": "direct"
+    }
+   }
+  ]
+ },
+ "openai_responses": {
+  "model": "openai/gpt-5.4-mini",
+  "reply": {
+   "content": "I’m looking up the current weather in Paris and Tokyo now.",
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 0,
+     "function": {
+      "arguments": "{\"city\": \"Paris\"}",
+      "name": "get_weather"
+     },
+     "id": "call_5e9de021584d4a7b99903fbfd2e93f04",
+     "type": "function"
+    },
+    {
+     "index": 1,
+     "function": {
+      "arguments": "{\"city\": \"Tokyo\"}",
+      "name": "get_weather"
+     },
+     "id": "call_b26bf7b63d004449b7221396dfca663b",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "reasoning_items": [
+    {
+     "type": "reasoning",
+     "id": "rs_077975499b73708a016b0f9313060887d29e05cc5f9393fdb0",
+     "encrypted_content": "gAAAAABrD5MTh8kralzdaWvJVSlEjyh9648Bn2iNEL1iRAMrHGDCoMHIde-qLrx_0BqC8KLKjCu3Cgx1YhTcEdxK_lzopkACk-4XiNT-3hcwQltjaOwxsJu38WP2Vzf_i8jXI6SGcOL-MuE5zBzJoiD1huoxTcAWTi28Ydk_icDEZI4HZOBwpQk6Dm1WTsYCtzbjYCmLuEMhLespJ2eU4bbSycwWkiDvA1ccwgQ3lFZgykzCnuXdPAeKzaJQ-nKVhL9F_zeX7hdACoLJItLA1QEdr9o3nyQp1wuNYNk7UNZeHNQxUtY2-7A2Gpx0co5pISwUty82sgr7K5HPC1csjq8k-weFafgAESe1Xg2RwQm4KLx7rolGF2lF6bEEb1CXRZ8cGpFMuyTqQC77jG-yXFoPFKR_qQfCa5fJXhGNVu0KuU5znTE-FbSueneYhtn96fnGI9gM3aNyG9xDILUJQGeBAJZuX5BQt9P8gTgv5_wPI9gs7cMTuEvkinQUrpHC7zRFu52CUyf2s5frawHXr3H_ncWHhtgVyc3EsWTPAuYqIBwR5wDpse06TLUVLvnARS4jFxRZ2lJpn_Ba3EOUeCU3krxQJXB_CEjGsl3YoAIsqlp49V47VIYjiuNocu6OeZhGLMdV59VdpsXWx26oxhBwNRrKnGzpt-RNZErVzIKsJaeALy8IPUFpBTfvp07-7owZb3t-tf_ye5NJLesBhCx8xbMhnyaeZOf9jzaIqwcw2jm72BhbfVekNSDwFKhu9CE8ApIPnk5Gl0d8Uik_4hFRj_05ViNtGLXaLaMsisJEnI4CdH0y-MBmrbqmwebh8GyDOhgL8FinZ3PiMgJqtO61zZsBysSNRKCF7rDJBScH7ngnhZorVMKUU5GALqMrPYYpOQaAThag15S2E1ezhlmX466vvGIGPMK4WU6ruCgpC0AR1fkl-iaKHDU0hi6Xe4mMtWoPdzAuxdangs52HtjUvcEbTaK4-4DI5GhEABTCjE2AHnEltr57dhnjTuG6DxgY-JnELpwdZO84Hdoo-yfXrtaDHu7WX2EshHM4FjklTrrkp7NfdBCs9uBJe7NkuF4-xybEL59xn9J2qAX-2hqXH-SmdpbiWOIwtU7UXPu4WChAm0a_J2xbYcYCt1o6oBkFktq2OQ-bMrt172y6oKD-WdawIK4sslz6qmBVCbPArVZeIO7717IdXjA4UGEHE-hOUtzG44S-fcTV2HDnDGd5irH7m1KxvG9_f8Q6g0mtOE3JiJ9ceVM5feTHNDszDw2TmEKr5ajDdmyPCr39mBDplvUC4pkv63ak81ijNBKeJllhGzKM-0lfULOGx-l7X02ACOv-q7OzzKvSDCx8QSop5Pcm36dPq31DM_FqmkjQJCB9LuHys8U0nhaaslah1Ug-fYiz9SvatOx0lvtQv73xklSnEP9566tDCOdQX4eygB7HNMut66oCbruinDq0dVMG3onNKm6YpohYAHNBs1l5VL-Shw8fmaK2zrDrctQzCU0g9x1DkbYXQXD0c0BYEyZM_yV7LLZrDI2eJYnWLqkySZW-og16mMB_zEM3hwBVZqTpb78We5tHr3OyaOC2PXINFxHbhIvO4WSJifimaymbtPyH02uXlTfbanpzvXtKALsuCk9qXDeiWYhLU4GgQXhxJdrp1pEfF3dVlrFP4l0Q8hUyEj2nBAVV0EmlDrVM7PzXF9TLBWVb43117Pw-ghsuwm6W2_U5-z3QNV2NyEmY3yivMVCMRfkHXRgwnMMTfqQE0BttqrMJrhtpxDdafSz12eKsphkHAoYZOq2_UmNEK8KDK5banhGPtNnK6JkcyOlcViSoNFSAB8ooPJ8rQmvC__69yb7YS9REDnpXR3rtyGbsWNfW8BzpoW3TGMUZNg-IWusbbdy0FUH2QBrXFviPXjgNBgFyB1dum9hXjKwqwlGdqKqKTpGeWYx5R7xOuTP26YTOYuZ_TO2Z0j5sBPQw_PS2Z7WHAIWWWv2gXgxiuLhwTVSuCQ831deYYXLxe6lxLEL-aXximBdl8GbMI_hhENHaiskWLw8HjnFOsEjNN15aklD_l5PqQNLCfpBVthtO71X4qrKfQK9l4sB1iOhVDeOgAi7QPs6hw-y1sUHKDciH2VLs-kgtlNZg7CtOrZynhfW5rfuTMfpMDDtY2nQnT-_fFCLKTAcbRY9ERTFHhV5K2kQIn5rtlQyq5XeLVl-efGPunt2XWTizyFTQLuqWyEhGaxD7f5Vy9mXoPz2y-a9gM_uWHqdoLT4tMDCLUTjJWuWw9AiBwxyjgDHO2s30bfxvKMNkr9TV8kdCZ4k4JDiIORP5XJKDIO2fRK9qYBGJIFg66tN1m0li2XfccVQpjrYevwmA6aMTT79C8en-ZXMSZDk4wgwePf3ygLqUqyNYTIsAZ87kP4zowyRp5p3QeYaDCQ4DXfCrzY8BHjkgQSSuvkkrWl06hJ3_w8Lh1BNmgZNYkc4H8E7uQ7yCJCpYBu0aHV3O1gy82i2Hujaw4vvSvvlnt43dpqvB-2CzF-2lw3dD8dnNl7pqAELZe82IohE41dLXLcRHFxsC2xR5D1DwbcACyeXLLKR378Pt9zuqdy2vQLozFjgI-yB8uNJI7U-YdGQikFlz1E9fsbWazseMhUGDh20v9PtEhlNHtXA7HRcYhVLc8wjLjhUYggAhX8uJIcZQgsCBKQAqaGbLawzJ9dgR3IR8MbPlyQ9HOQvHXpru-xixnTE-gtBzBYJ61cwnBCJBVIv8jSIGRUM5GOXOK6ycxhpPlis0FHghfzu9LmeYv0m_8bZJFRflJdWJTNyDbmiE0Nf80Fd3f6OpexhVD3N4qly0ZujSx5QL9ZclNmhSt3v8BsRpQGvMMK4QTnfiS-ofDV4jzeENcvp5iBQl_srbfd1M5swQgIDGar1hOG9wACL-IiPrBM_Mb3S__Rq1zkL6l643PF7MI3k9nHwlhfBOe34VJNWMpmy7urzI0DrLQAUvQOSvK7uDhJ3l8WnuxPmjoJaRbDrywRqm7cWE-JV-jaMiYzSo5ZgzyUNRdP0XoWXLLKB4iHCiJIH5zI-N36PcCf6oUvGKsPH6DWuD0l26fMMMQCBxXEweMMxhM3ni12CjonhtsqcW5NJyqzPblyxizF7cvAsiLis4bNS3eA3yOHoWF_ShuQk9G_QG-ri3brIaFSaTL_J5BiAMo_Bi_5px-M5faXrB7ClaOtvKJwz5WCC4MHu-YESGmee8jQhqt5O-ZOEbB5HhU-6txgs0vDFkLvpATQu-n4irOYzP4G5FuOrB-LvUEA45ikjlJcQQXlca1b_1-6A1qU7yPtoK3Ze_KmnD4tqNmwDN1f2MSlJ7kEkDVPfE2WSFfbbm3wu6wx4JYgEB9ip2apVNGKwwslyUg0fmInTksVNqOHv1h8eAci3f1Wvkwzv6_aHTZM0g6FQgT0b3fwQRVIRC3LE_Xd5PIPYo2bgZL00R5NwJGIjLa6Cv1qaJ42jRHE0RX71MFa_QnyfhsKtRcqB5HoL_XfzKHyp5dOYDbl-mSZPqkgVNk9TazRhM8KYo9_nb_oOyfddEuw_ZaX_F3eKZL76lD1aItfDvkvoyb2GMCn3ijG8Y6jpxEfukQleDhp0WHjMpSpHuTQyPmkbmjZ13mvifr_vlkCmLUBTUa8h6rtznuBt-nLmQePo-WmGF7W9qqqFjQWrRIu848yCZ0O8ipJ4Rz6oaKDtquU_NAdZbjmnKD3oXfPw8HNDIDITqmUqg1hZsf0rTlQJffzRCFNlmbMc8Clpz86DQUtWSJQb4yY59bVNq2VcnkHX-tQIWgrT1Idpmc0hbgClJXCgv045BDpgBd7vmjCJ4secwXlJEtpj1LAPO0Ce0wXL5dZBRs_JdmbRNvM290tFYpSIJNBbTBDjiypR4moKCux3YF999hRVyIncGWrZ23njxqDXG2qIio_Ri67pVTl-Lkz3UpyVG6P7dmDFUiveKwCbfDFhnYLlxmQnPC-K4TSkKKZBub7ZuXwSNOgcq9wOS1PbkZZJQOBqbdTnkwMkaNkV4nXunmzcL9rUL6QVRr_gRmZYetDW4jdx5xoMiinvd116ldzt_1inUMNtfpfA4n9cFM8MOSCkClRRB6YqWdjtq1r60Be5au7gwtQm27N4x-Y7ItYDLZOcgm3afe45PCEF3dKX1fvPaVB4rdTM_o3FEn2EDD9-rznGTK1kVlgXXlI5vMEwsSB8Eg_s0UtZeL4GOd779HWkakWMhmmNy4FXZQZHxwGraiEgYmJRLM3nYUTSN0KHzal2jsZ_KT_v_YefAwic4I0VKBthjRsA98L2hh77pdP8Y1CxW_rA3Qr5tj6dNKR7ypfNVV5Gg5XoZS_ZYNXB_RjlgKuWbvSDwkK7ZvKiuHgwv_Drvf_gmSB6JOZNxuLN51dfwfSmGZF9tOZgVTo27Js-FxnkfU6gV4rxD4NM5LBuz4HhLHARB7qUXkk-COM1IzdzHG6N-eZCDdj-9KtKiSJhwM5sJcnuKYc3Qe7f0fZEucGmLcIlPrNmq5bcWRgas3pEZ9kg5cE8wJj2Gd-t5ld8gPYfDQzxphXwvTAnzio5_lBKeyxNmuQxd6sr5Fyjr1uPvP3surkgFbinNRX3heX9NBGYbUSfT-IUf_31fQ2s1Mibre758zgIy2V3GE0agPZ7qpSUMne35OkXD3soPz-8zSRgfPmkilgfX24uNL0ubrdCXaItXThhqga5PXO4kI7N9khgd_BFI_7m2e9wrJFMuGwVmn202dIsaDKrhxPaOXUpRV7MyJxdALMT9xRIt5QD_jsk0v5sXl8DkrpZ87OLfho16QR49Va1VfpUpT2YbaFCSCSE-VnoIwMWkcBU96tPM_XuuYCgMjSsziWGqY2GzeDtfF_XGsfVpgPrDmBqmR9GW_8-H8bmSsFMEIlWBiBrJCTwFeazl_7B_7QXbPqkk22w-7TcAWaNLnJE7hh6sjzcDzjlnf2wi5tBok9baK0w84Gs6",
+     "summary": []
+    }
+   ],
+   "provider_specific_fields": {
+    "phase": "commentary",
+    "openai_responses_replay": {
+     "version": 1,
+     "items": [
+      {
+       "type": "reasoning",
+       "index": 0
+      },
+      {
+       "type": "message",
+       "parts": [
+        58
+       ],
+       "phase": "commentary"
+      },
+      {
+       "type": "function_call",
+       "index": 0
+      },
+      {
+       "type": "function_call",
+       "index": 1
+      }
+     ],
+     "checksum": "cfe2584546600157b7374b96bc789944c4e8b83ea6b10e4f72c3e58dd477a249"
+    }
+   }
+  },
+  "raw_output": [
+   {
+    "content": [],
+    "encrypted_content": "gAAAAABrD5MTh8kralzdaWvJVSlEjyh9648Bn2iNEL1iRAMrHGDCoMHIde-qLrx_0BqC8KLKjCu3Cgx1YhTcEdxK_lzopkACk-4XiNT-3hcwQltjaOwxsJu38WP2Vzf_i8jXI6SGcOL-MuE5zBzJoiD1huoxTcAWTi28Ydk_icDEZI4HZOBwpQk6Dm1WTsYCtzbjYCmLuEMhLespJ2eU4bbSycwWkiDvA1ccwgQ3lFZgykzCnuXdPAeKzaJQ-nKVhL9F_zeX7hdACoLJItLA1QEdr9o3nyQp1wuNYNk7UNZeHNQxUtY2-7A2Gpx0co5pISwUty82sgr7K5HPC1csjq8k-weFafgAESe1Xg2RwQm4KLx7rolGF2lF6bEEb1CXRZ8cGpFMuyTqQC77jG-yXFoPFKR_qQfCa5fJXhGNVu0KuU5znTE-FbSueneYhtn96fnGI9gM3aNyG9xDILUJQGeBAJZuX5BQt9P8gTgv5_wPI9gs7cMTuEvkinQUrpHC7zRFu52CUyf2s5frawHXr3H_ncWHhtgVyc3EsWTPAuYqIBwR5wDpse06TLUVLvnARS4jFxRZ2lJpn_Ba3EOUeCU3krxQJXB_CEjGsl3YoAIsqlp49V47VIYjiuNocu6OeZhGLMdV59VdpsXWx26oxhBwNRrKnGzpt-RNZErVzIKsJaeALy8IPUFpBTfvp07-7owZb3t-tf_ye5NJLesBhCx8xbMhnyaeZOf9jzaIqwcw2jm72BhbfVekNSDwFKhu9CE8ApIPnk5Gl0d8Uik_4hFRj_05ViNtGLXaLaMsisJEnI4CdH0y-MBmrbqmwebh8GyDOhgL8FinZ3PiMgJqtO61zZsBysSNRKCF7rDJBScH7ngnhZorVMKUU5GALqMrPYYpOQaAThag15S2E1ezhlmX466vvGIGPMK4WU6ruCgpC0AR1fkl-iaKHDU0hi6Xe4mMtWoPdzAuxdangs52HtjUvcEbTaK4-4DI5GhEABTCjE2AHnEltr57dhnjTuG6DxgY-JnELpwdZO84Hdoo-yfXrtaDHu7WX2EshHM4FjklTrrkp7NfdBCs9uBJe7NkuF4-xybEL59xn9J2qAX-2hqXH-SmdpbiWOIwtU7UXPu4WChAm0a_J2xbYcYCt1o6oBkFktq2OQ-bMrt172y6oKD-WdawIK4sslz6qmBVCbPArVZeIO7717IdXjA4UGEHE-hOUtzG44S-fcTV2HDnDGd5irH7m1KxvG9_f8Q6g0mtOE3JiJ9ceVM5feTHNDszDw2TmEKr5ajDdmyPCr39mBDplvUC4pkv63ak81ijNBKeJllhGzKM-0lfULOGx-l7X02ACOv-q7OzzKvSDCx8QSop5Pcm36dPq31DM_FqmkjQJCB9LuHys8U0nhaaslah1Ug-fYiz9SvatOx0lvtQv73xklSnEP9566tDCOdQX4eygB7HNMut66oCbruinDq0dVMG3onNKm6YpohYAHNBs1l5VL-Shw8fmaK2zrDrctQzCU0g9x1DkbYXQXD0c0BYEyZM_yV7LLZrDI2eJYnWLqkySZW-og16mMB_zEM3hwBVZqTpb78We5tHr3OyaOC2PXINFxHbhIvO4WSJifimaymbtPyH02uXlTfbanpzvXtKALsuCk9qXDeiWYhLU4GgQXhxJdrp1pEfF3dVlrFP4l0Q8hUyEj2nBAVV0EmlDrVM7PzXF9TLBWVb43117Pw-ghsuwm6W2_U5-z3QNV2NyEmY3yivMVCMRfkHXRgwnMMTfqQE0BttqrMJrhtpxDdafSz12eKsphkHAoYZOq2_UmNEK8KDK5banhGPtNnK6JkcyOlcViSoNFSAB8ooPJ8rQmvC__69yb7YS9REDnpXR3rtyGbsWNfW8BzpoW3TGMUZNg-IWusbbdy0FUH2QBrXFviPXjgNBgFyB1dum9hXjKwqwlGdqKqKTpGeWYx5R7xOuTP26YTOYuZ_TO2Z0j5sBPQw_PS2Z7WHAIWWWv2gXgxiuLhwTVSuCQ831deYYXLxe6lxLEL-aXximBdl8GbMI_hhENHaiskWLw8HjnFOsEjNN15aklD_l5PqQNLCfpBVthtO71X4qrKfQK9l4sB1iOhVDeOgAi7QPs6hw-y1sUHKDciH2VLs-kgtlNZg7CtOrZynhfW5rfuTMfpMDDtY2nQnT-_fFCLKTAcbRY9ERTFHhV5K2kQIn5rtlQyq5XeLVl-efGPunt2XWTizyFTQLuqWyEhGaxD7f5Vy9mXoPz2y-a9gM_uWHqdoLT4tMDCLUTjJWuWw9AiBwxyjgDHO2s30bfxvKMNkr9TV8kdCZ4k4JDiIORP5XJKDIO2fRK9qYBGJIFg66tN1m0li2XfccVQpjrYevwmA6aMTT79C8en-ZXMSZDk4wgwePf3ygLqUqyNYTIsAZ87kP4zowyRp5p3QeYaDCQ4DXfCrzY8BHjkgQSSuvkkrWl06hJ3_w8Lh1BNmgZNYkc4H8E7uQ7yCJCpYBu0aHV3O1gy82i2Hujaw4vvSvvlnt43dpqvB-2CzF-2lw3dD8dnNl7pqAELZe82IohE41dLXLcRHFxsC2xR5D1DwbcACyeXLLKR378Pt9zuqdy2vQLozFjgI-yB8uNJI7U-YdGQikFlz1E9fsbWazseMhUGDh20v9PtEhlNHtXA7HRcYhVLc8wjLjhUYggAhX8uJIcZQgsCBKQAqaGbLawzJ9dgR3IR8MbPlyQ9HOQvHXpru-xixnTE-gtBzBYJ61cwnBCJBVIv8jSIGRUM5GOXOK6ycxhpPlis0FHghfzu9LmeYv0m_8bZJFRflJdWJTNyDbmiE0Nf80Fd3f6OpexhVD3N4qly0ZujSx5QL9ZclNmhSt3v8BsRpQGvMMK4QTnfiS-ofDV4jzeENcvp5iBQl_srbfd1M5swQgIDGar1hOG9wACL-IiPrBM_Mb3S__Rq1zkL6l643PF7MI3k9nHwlhfBOe34VJNWMpmy7urzI0DrLQAUvQOSvK7uDhJ3l8WnuxPmjoJaRbDrywRqm7cWE-JV-jaMiYzSo5ZgzyUNRdP0XoWXLLKB4iHCiJIH5zI-N36PcCf6oUvGKsPH6DWuD0l26fMMMQCBxXEweMMxhM3ni12CjonhtsqcW5NJyqzPblyxizF7cvAsiLis4bNS3eA3yOHoWF_ShuQk9G_QG-ri3brIaFSaTL_J5BiAMo_Bi_5px-M5faXrB7ClaOtvKJwz5WCC4MHu-YESGmee8jQhqt5O-ZOEbB5HhU-6txgs0vDFkLvpATQu-n4irOYzP4G5FuOrB-LvUEA45ikjlJcQQXlca1b_1-6A1qU7yPtoK3Ze_KmnD4tqNmwDN1f2MSlJ7kEkDVPfE2WSFfbbm3wu6wx4JYgEB9ip2apVNGKwwslyUg0fmInTksVNqOHv1h8eAci3f1Wvkwzv6_aHTZM0g6FQgT0b3fwQRVIRC3LE_Xd5PIPYo2bgZL00R5NwJGIjLa6Cv1qaJ42jRHE0RX71MFa_QnyfhsKtRcqB5HoL_XfzKHyp5dOYDbl-mSZPqkgVNk9TazRhM8KYo9_nb_oOyfddEuw_ZaX_F3eKZL76lD1aItfDvkvoyb2GMCn3ijG8Y6jpxEfukQleDhp0WHjMpSpHuTQyPmkbmjZ13mvifr_vlkCmLUBTUa8h6rtznuBt-nLmQePo-WmGF7W9qqqFjQWrRIu848yCZ0O8ipJ4Rz6oaKDtquU_NAdZbjmnKD3oXfPw8HNDIDITqmUqg1hZsf0rTlQJffzRCFNlmbMc8Clpz86DQUtWSJQb4yY59bVNq2VcnkHX-tQIWgrT1Idpmc0hbgClJXCgv045BDpgBd7vmjCJ4secwXlJEtpj1LAPO0Ce0wXL5dZBRs_JdmbRNvM290tFYpSIJNBbTBDjiypR4moKCux3YF999hRVyIncGWrZ23njxqDXG2qIio_Ri67pVTl-Lkz3UpyVG6P7dmDFUiveKwCbfDFhnYLlxmQnPC-K4TSkKKZBub7ZuXwSNOgcq9wOS1PbkZZJQOBqbdTnkwMkaNkV4nXunmzcL9rUL6QVRr_gRmZYetDW4jdx5xoMiinvd116ldzt_1inUMNtfpfA4n9cFM8MOSCkClRRB6YqWdjtq1r60Be5au7gwtQm27N4x-Y7ItYDLZOcgm3afe45PCEF3dKX1fvPaVB4rdTM_o3FEn2EDD9-rznGTK1kVlgXXlI5vMEwsSB8Eg_s0UtZeL4GOd779HWkakWMhmmNy4FXZQZHxwGraiEgYmJRLM3nYUTSN0KHzal2jsZ_KT_v_YefAwic4I0VKBthjRsA98L2hh77pdP8Y1CxW_rA3Qr5tj6dNKR7ypfNVV5Gg5XoZS_ZYNXB_RjlgKuWbvSDwkK7ZvKiuHgwv_Drvf_gmSB6JOZNxuLN51dfwfSmGZF9tOZgVTo27Js-FxnkfU6gV4rxD4NM5LBuz4HhLHARB7qUXkk-COM1IzdzHG6N-eZCDdj-9KtKiSJhwM5sJcnuKYc3Qe7f0fZEucGmLcIlPrNmq5bcWRgas3pEZ9kg5cE8wJj2Gd-t5ld8gPYfDQzxphXwvTAnzio5_lBKeyxNmuQxd6sr5Fyjr1uPvP3surkgFbinNRX3heX9NBGYbUSfT-IUf_31fQ2s1Mibre758zgIy2V3GE0agPZ7qpSUMne35OkXD3soPz-8zSRgfPmkilgfX24uNL0ubrdCXaItXThhqga5PXO4kI7N9khgd_BFI_7m2e9wrJFMuGwVmn202dIsaDKrhxPaOXUpRV7MyJxdALMT9xRIt5QD_jsk0v5sXl8DkrpZ87OLfho16QR49Va1VfpUpT2YbaFCSCSE-VnoIwMWkcBU96tPM_XuuYCgMjSsziWGqY2GzeDtfF_XGsfVpgPrDmBqmR9GW_8-H8bmSsFMEIlWBiBrJCTwFeazl_7B_7QXbPqkk22w-7TcAWaNLnJE7hh6sjzcDzjlnf2wi5tBok9baK0w84Gs6",
+    "id": "rs_077975499b73708a016b0f9313060887d29e05cc5f9393fdb0",
+    "summary": [],
+    "type": "reasoning"
+   },
+   {
+    "content": [
+     {
+      "annotations": [],
+      "logprobs": [],
+      "text": "I’m looking up the current weather in Paris and Tokyo now.",
+      "type": "output_text"
+     }
+    ],
+    "id": "msg_077975499b73708a016b0f93130cdc87d298b3c37852bc5e8b",
+    "phase": "commentary",
+    "role": "assistant",
+    "status": "completed",
+    "type": "message"
+   },
+   {
+    "arguments": "{\"city\": \"Paris\"}",
+    "call_id": "call_5e9de021584d4a7b99903fbfd2e93f04",
+    "id": "fc_077975499b73708a016b0f93132c7487d2995c27296bba6a5a",
+    "name": "get_weather",
+    "status": "completed",
+    "type": "function_call"
+   },
+   {
+    "arguments": "{\"city\": \"Tokyo\"}",
+    "call_id": "call_b26bf7b63d004449b7221396dfca663b",
+    "id": "fc_077975499b73708a016b0f93134f5c87d2b590071c72ba6ef5",
+    "name": "get_weather",
+    "status": "completed",
+    "type": "function_call"
+   }
+  ],
+  "sent_input": [
+   {
+    "id": "rs_077975499b73708a016b0f9313060887d29e05cc5f9393fdb0",
+    "summary": [],
+    "type": "reasoning",
+    "encrypted_content": "gAAAAABrD5MTh8kralzdaWvJVSlEjyh9648Bn2iNEL1iRAMrHGDCoMHIde-qLrx_0BqC8KLKjCu3Cgx1YhTcEdxK_lzopkACk-4XiNT-3hcwQltjaOwxsJu38WP2Vzf_i8jXI6SGcOL-MuE5zBzJoiD1huoxTcAWTi28Ydk_icDEZI4HZOBwpQk6Dm1WTsYCtzbjYCmLuEMhLespJ2eU4bbSycwWkiDvA1ccwgQ3lFZgykzCnuXdPAeKzaJQ-nKVhL9F_zeX7hdACoLJItLA1QEdr9o3nyQp1wuNYNk7UNZeHNQxUtY2-7A2Gpx0co5pISwUty82sgr7K5HPC1csjq8k-weFafgAESe1Xg2RwQm4KLx7rolGF2lF6bEEb1CXRZ8cGpFMuyTqQC77jG-yXFoPFKR_qQfCa5fJXhGNVu0KuU5znTE-FbSueneYhtn96fnGI9gM3aNyG9xDILUJQGeBAJZuX5BQt9P8gTgv5_wPI9gs7cMTuEvkinQUrpHC7zRFu52CUyf2s5frawHXr3H_ncWHhtgVyc3EsWTPAuYqIBwR5wDpse06TLUVLvnARS4jFxRZ2lJpn_Ba3EOUeCU3krxQJXB_CEjGsl3YoAIsqlp49V47VIYjiuNocu6OeZhGLMdV59VdpsXWx26oxhBwNRrKnGzpt-RNZErVzIKsJaeALy8IPUFpBTfvp07-7owZb3t-tf_ye5NJLesBhCx8xbMhnyaeZOf9jzaIqwcw2jm72BhbfVekNSDwFKhu9CE8ApIPnk5Gl0d8Uik_4hFRj_05ViNtGLXaLaMsisJEnI4CdH0y-MBmrbqmwebh8GyDOhgL8FinZ3PiMgJqtO61zZsBysSNRKCF7rDJBScH7ngnhZorVMKUU5GALqMrPYYpOQaAThag15S2E1ezhlmX466vvGIGPMK4WU6ruCgpC0AR1fkl-iaKHDU0hi6Xe4mMtWoPdzAuxdangs52HtjUvcEbTaK4-4DI5GhEABTCjE2AHnEltr57dhnjTuG6DxgY-JnELpwdZO84Hdoo-yfXrtaDHu7WX2EshHM4FjklTrrkp7NfdBCs9uBJe7NkuF4-xybEL59xn9J2qAX-2hqXH-SmdpbiWOIwtU7UXPu4WChAm0a_J2xbYcYCt1o6oBkFktq2OQ-bMrt172y6oKD-WdawIK4sslz6qmBVCbPArVZeIO7717IdXjA4UGEHE-hOUtzG44S-fcTV2HDnDGd5irH7m1KxvG9_f8Q6g0mtOE3JiJ9ceVM5feTHNDszDw2TmEKr5ajDdmyPCr39mBDplvUC4pkv63ak81ijNBKeJllhGzKM-0lfULOGx-l7X02ACOv-q7OzzKvSDCx8QSop5Pcm36dPq31DM_FqmkjQJCB9LuHys8U0nhaaslah1Ug-fYiz9SvatOx0lvtQv73xklSnEP9566tDCOdQX4eygB7HNMut66oCbruinDq0dVMG3onNKm6YpohYAHNBs1l5VL-Shw8fmaK2zrDrctQzCU0g9x1DkbYXQXD0c0BYEyZM_yV7LLZrDI2eJYnWLqkySZW-og16mMB_zEM3hwBVZqTpb78We5tHr3OyaOC2PXINFxHbhIvO4WSJifimaymbtPyH02uXlTfbanpzvXtKALsuCk9qXDeiWYhLU4GgQXhxJdrp1pEfF3dVlrFP4l0Q8hUyEj2nBAVV0EmlDrVM7PzXF9TLBWVb43117Pw-ghsuwm6W2_U5-z3QNV2NyEmY3yivMVCMRfkHXRgwnMMTfqQE0BttqrMJrhtpxDdafSz12eKsphkHAoYZOq2_UmNEK8KDK5banhGPtNnK6JkcyOlcViSoNFSAB8ooPJ8rQmvC__69yb7YS9REDnpXR3rtyGbsWNfW8BzpoW3TGMUZNg-IWusbbdy0FUH2QBrXFviPXjgNBgFyB1dum9hXjKwqwlGdqKqKTpGeWYx5R7xOuTP26YTOYuZ_TO2Z0j5sBPQw_PS2Z7WHAIWWWv2gXgxiuLhwTVSuCQ831deYYXLxe6lxLEL-aXximBdl8GbMI_hhENHaiskWLw8HjnFOsEjNN15aklD_l5PqQNLCfpBVthtO71X4qrKfQK9l4sB1iOhVDeOgAi7QPs6hw-y1sUHKDciH2VLs-kgtlNZg7CtOrZynhfW5rfuTMfpMDDtY2nQnT-_fFCLKTAcbRY9ERTFHhV5K2kQIn5rtlQyq5XeLVl-efGPunt2XWTizyFTQLuqWyEhGaxD7f5Vy9mXoPz2y-a9gM_uWHqdoLT4tMDCLUTjJWuWw9AiBwxyjgDHO2s30bfxvKMNkr9TV8kdCZ4k4JDiIORP5XJKDIO2fRK9qYBGJIFg66tN1m0li2XfccVQpjrYevwmA6aMTT79C8en-ZXMSZDk4wgwePf3ygLqUqyNYTIsAZ87kP4zowyRp5p3QeYaDCQ4DXfCrzY8BHjkgQSSuvkkrWl06hJ3_w8Lh1BNmgZNYkc4H8E7uQ7yCJCpYBu0aHV3O1gy82i2Hujaw4vvSvvlnt43dpqvB-2CzF-2lw3dD8dnNl7pqAELZe82IohE41dLXLcRHFxsC2xR5D1DwbcACyeXLLKR378Pt9zuqdy2vQLozFjgI-yB8uNJI7U-YdGQikFlz1E9fsbWazseMhUGDh20v9PtEhlNHtXA7HRcYhVLc8wjLjhUYggAhX8uJIcZQgsCBKQAqaGbLawzJ9dgR3IR8MbPlyQ9HOQvHXpru-xixnTE-gtBzBYJ61cwnBCJBVIv8jSIGRUM5GOXOK6ycxhpPlis0FHghfzu9LmeYv0m_8bZJFRflJdWJTNyDbmiE0Nf80Fd3f6OpexhVD3N4qly0ZujSx5QL9ZclNmhSt3v8BsRpQGvMMK4QTnfiS-ofDV4jzeENcvp5iBQl_srbfd1M5swQgIDGar1hOG9wACL-IiPrBM_Mb3S__Rq1zkL6l643PF7MI3k9nHwlhfBOe34VJNWMpmy7urzI0DrLQAUvQOSvK7uDhJ3l8WnuxPmjoJaRbDrywRqm7cWE-JV-jaMiYzSo5ZgzyUNRdP0XoWXLLKB4iHCiJIH5zI-N36PcCf6oUvGKsPH6DWuD0l26fMMMQCBxXEweMMxhM3ni12CjonhtsqcW5NJyqzPblyxizF7cvAsiLis4bNS3eA3yOHoWF_ShuQk9G_QG-ri3brIaFSaTL_J5BiAMo_Bi_5px-M5faXrB7ClaOtvKJwz5WCC4MHu-YESGmee8jQhqt5O-ZOEbB5HhU-6txgs0vDFkLvpATQu-n4irOYzP4G5FuOrB-LvUEA45ikjlJcQQXlca1b_1-6A1qU7yPtoK3Ze_KmnD4tqNmwDN1f2MSlJ7kEkDVPfE2WSFfbbm3wu6wx4JYgEB9ip2apVNGKwwslyUg0fmInTksVNqOHv1h8eAci3f1Wvkwzv6_aHTZM0g6FQgT0b3fwQRVIRC3LE_Xd5PIPYo2bgZL00R5NwJGIjLa6Cv1qaJ42jRHE0RX71MFa_QnyfhsKtRcqB5HoL_XfzKHyp5dOYDbl-mSZPqkgVNk9TazRhM8KYo9_nb_oOyfddEuw_ZaX_F3eKZL76lD1aItfDvkvoyb2GMCn3ijG8Y6jpxEfukQleDhp0WHjMpSpHuTQyPmkbmjZ13mvifr_vlkCmLUBTUa8h6rtznuBt-nLmQePo-WmGF7W9qqqFjQWrRIu848yCZ0O8ipJ4Rz6oaKDtquU_NAdZbjmnKD3oXfPw8HNDIDITqmUqg1hZsf0rTlQJffzRCFNlmbMc8Clpz86DQUtWSJQb4yY59bVNq2VcnkHX-tQIWgrT1Idpmc0hbgClJXCgv045BDpgBd7vmjCJ4secwXlJEtpj1LAPO0Ce0wXL5dZBRs_JdmbRNvM290tFYpSIJNBbTBDjiypR4moKCux3YF999hRVyIncGWrZ23njxqDXG2qIio_Ri67pVTl-Lkz3UpyVG6P7dmDFUiveKwCbfDFhnYLlxmQnPC-K4TSkKKZBub7ZuXwSNOgcq9wOS1PbkZZJQOBqbdTnkwMkaNkV4nXunmzcL9rUL6QVRr_gRmZYetDW4jdx5xoMiinvd116ldzt_1inUMNtfpfA4n9cFM8MOSCkClRRB6YqWdjtq1r60Be5au7gwtQm27N4x-Y7ItYDLZOcgm3afe45PCEF3dKX1fvPaVB4rdTM_o3FEn2EDD9-rznGTK1kVlgXXlI5vMEwsSB8Eg_s0UtZeL4GOd779HWkakWMhmmNy4FXZQZHxwGraiEgYmJRLM3nYUTSN0KHzal2jsZ_KT_v_YefAwic4I0VKBthjRsA98L2hh77pdP8Y1CxW_rA3Qr5tj6dNKR7ypfNVV5Gg5XoZS_ZYNXB_RjlgKuWbvSDwkK7ZvKiuHgwv_Drvf_gmSB6JOZNxuLN51dfwfSmGZF9tOZgVTo27Js-FxnkfU6gV4rxD4NM5LBuz4HhLHARB7qUXkk-COM1IzdzHG6N-eZCDdj-9KtKiSJhwM5sJcnuKYc3Qe7f0fZEucGmLcIlPrNmq5bcWRgas3pEZ9kg5cE8wJj2Gd-t5ld8gPYfDQzxphXwvTAnzio5_lBKeyxNmuQxd6sr5Fyjr1uPvP3surkgFbinNRX3heX9NBGYbUSfT-IUf_31fQ2s1Mibre758zgIy2V3GE0agPZ7qpSUMne35OkXD3soPz-8zSRgfPmkilgfX24uNL0ubrdCXaItXThhqga5PXO4kI7N9khgd_BFI_7m2e9wrJFMuGwVmn202dIsaDKrhxPaOXUpRV7MyJxdALMT9xRIt5QD_jsk0v5sXl8DkrpZ87OLfho16QR49Va1VfpUpT2YbaFCSCSE-VnoIwMWkcBU96tPM_XuuYCgMjSsziWGqY2GzeDtfF_XGsfVpgPrDmBqmR9GW_8-H8bmSsFMEIlWBiBrJCTwFeazl_7B_7QXbPqkk22w-7TcAWaNLnJE7hh6sjzcDzjlnf2wi5tBok9baK0w84Gs6"
+   },
+   {
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "output_text",
+      "text": "I’m looking up the current weather in Paris and Tokyo now."
+     }
+    ],
+    "phase": "commentary"
+   },
+   {
+    "type": "function_call",
+    "call_id": "call_5e9de021584d4a7b99903fbfd2e93f04",
+    "name": "get_weather",
+    "arguments": "{\"city\": \"Paris\"}"
+   },
+   {
+    "type": "function_call",
+    "call_id": "call_b26bf7b63d004449b7221396dfca663b",
+    "name": "get_weather",
+    "arguments": "{\"city\": \"Tokyo\"}"
+   }
+  ]
+ },
+ "gemini_3": {
+  "model": "gemini/gemini-3.5-flash",
+  "replies": [
+   {
+    "content": null,
+    "role": "assistant",
+    "tool_calls": [
+     {
+      "index": 0,
+      "provider_specific_fields": {
+       "thought_signature": "Ev0FCvoFAVjVB3vegTM1RZsSghOY747nMZXhYveJd2L9oErUaW/ohXQC6P2YfvQPjuyMmolmOoKxD5EqcCNC1bCeVMe2DeV4aXJrEPnF65e0+Se5CviCNDn6dH3pObQDYaYRzKZaMqK3FqRv2zRFdiGgcyD6ZdXkPcIVkixZPlHJMEBhSjbCDh9PrZc6CYtoxpEJAdNB7Ge7BfF277M+w4W9ehkGYwrJpRv6K0mZ5gmx1CNlF3oE/BOxIkwyoFl9qm85BLFpx6LKQ81Fo4WgyqBGpjN4KjJ43BHcuMG/iXwdk/E1lcB2XDSiNlO9hr6fXkoU4MU/qmxVo87Syya8S6yZ9adH9oHGMc2GHTL9Mx0nY6FLfU3mPByCQdd2ul+M1gTO3mXdNwr5OXgRFgo89PJlU570sVP2KNdVC9Pbn/exVNJWnawYA9ZwySWl9gOURUciYAQGdBOlqFpLwbyK1VL6C7cbXzRjcSt8GLEVo4rdQn3JW2ibIYHVNeR3ofRAHmoT7mhQ4PVA4q2WTcNaXPLjizzCl6jvrU0udEcgjrdd1dHA4345x4SMPrA8TspUmBZiA5jrITqiSAF6A54E0W/zh53p0oLByOZHe3cPO1NFvxL4Gg1KGIHqO7rpDYKkoX8IRHXtiY7wmGGr2135XO5WCI+jtlVdJwb9Zz9mlBTZL2UuIXUPnkoMEA7QKe4axQISiWpHizyb06E+Oy85YHT5kwExOT4GVBBpPNLaKG7kn/PuH8zlkV4XXygbWQOL+XFcJOR16e0/eTZJQ5zv4C0GdaNntITFVgs6Up6WnCYVqlQ8GhMl63BAkr/xX6w2F5R7JD8biq5g0wHMVeALp/prxYpFhgBQfUo61H3Uk2V9aApnzLOlNwDTOVKHXTRH8OABRfcL81YUGQzyG639X1K4x70basiUmUkjkH1p4aEbrbR6svPcnyffj4wuIGqxDx69EB2KV1UBR605V6xk1B6SEGwjs6BFrRBcmMy7aeUGAObhl7cQn2b4ak92g57L"
+      },
+      "function": {
+       "arguments": "{\"city\": \"Paris\"}",
+       "name": "get_weather"
+      },
+      "id": "call_302298627986745389__thought__Ev0FCvoFAVjVB3vegTM1RZsSghOY747nMZXhYveJd2L9oErUaW/ohXQC6P2YfvQPjuyMmolmOoKxD5EqcCNC1bCeVMe2DeV4aXJrEPnF65e0+Se5CviCNDn6dH3pObQDYaYRzKZaMqK3FqRv2zRFdiGgcyD6ZdXkPcIVkixZPlHJMEBhSjbCDh9PrZc6CYtoxpEJAdNB7Ge7BfF277M+w4W9ehkGYwrJpRv6K0mZ5gmx1CNlF3oE/BOxIkwyoFl9qm85BLFpx6LKQ81Fo4WgyqBGpjN4KjJ43BHcuMG/iXwdk/E1lcB2XDSiNlO9hr6fXkoU4MU/qmxVo87Syya8S6yZ9adH9oHGMc2GHTL9Mx0nY6FLfU3mPByCQdd2ul+M1gTO3mXdNwr5OXgRFgo89PJlU570sVP2KNdVC9Pbn/exVNJWnawYA9ZwySWl9gOURUciYAQGdBOlqFpLwbyK1VL6C7cbXzRjcSt8GLEVo4rdQn3JW2ibIYHVNeR3ofRAHmoT7mhQ4PVA4q2WTcNaXPLjizzCl6jvrU0udEcgjrdd1dHA4345x4SMPrA8TspUmBZiA5jrITqiSAF6A54E0W/zh53p0oLByOZHe3cPO1NFvxL4Gg1KGIHqO7rpDYKkoX8IRHXtiY7wmGGr2135XO5WCI+jtlVdJwb9Zz9mlBTZL2UuIXUPnkoMEA7QKe4axQISiWpHizyb06E+Oy85YHT5kwExOT4GVBBpPNLaKG7kn/PuH8zlkV4XXygbWQOL+XFcJOR16e0/eTZJQ5zv4C0GdaNntITFVgs6Up6WnCYVqlQ8GhMl63BAkr/xX6w2F5R7JD8biq5g0wHMVeALp/prxYpFhgBQfUo61H3Uk2V9aApnzLOlNwDTOVKHXTRH8OABRfcL81YUGQzyG639X1K4x70basiUmUkjkH1p4aEbrbR6svPcnyffj4wuIGqxDx69EB2KV1UBR605V6xk1B6SEGwjs6BFrRBcmMy7aeUGAObhl7cQn2b4ak92g57L",
+      "type": "function"
+     },
+     {
+      "index": 1,
+      "function": {
+       "arguments": "{\"city\": \"Tokyo\"}",
+       "name": "get_weather"
+      },
+      "id": "call_302298627986744998",
+      "type": "function"
+     }
+    ],
+    "function_call": null,
+    "images": [],
+    "reasoning_content": "**Weather Check**\n\nOkay, I need to get the current weather conditions for Paris and Tokyo. I'll make two quick calls. I will run them together to save time. I'll get the details for Paris and Tokyo. That should give me the Celsius and Fahrenheit temperatures.\n\n\n",
+    "thinking_blocks": [
+     {
+      "type": "thinking",
+      "thinking": "**Weather Check**\n\nOkay, I need to get the current weather conditions for Paris and Tokyo. I'll make two quick calls. I will run them together to save time. I'll get the details for Paris and Tokyo. That should give me the Celsius and Fahrenheit temperatures.\n\n\n"
+     }
+    ],
+    "provider_specific_fields": {
+     "thought_signatures": [
+      "Ev0FCvoFAVjVB3vegTM1RZsSghOY747nMZXhYveJd2L9oErUaW/ohXQC6P2YfvQPjuyMmolmOoKxD5EqcCNC1bCeVMe2DeV4aXJrEPnF65e0+Se5CviCNDn6dH3pObQDYaYRzKZaMqK3FqRv2zRFdiGgcyD6ZdXkPcIVkixZPlHJMEBhSjbCDh9PrZc6CYtoxpEJAdNB7Ge7BfF277M+w4W9ehkGYwrJpRv6K0mZ5gmx1CNlF3oE/BOxIkwyoFl9qm85BLFpx6LKQ81Fo4WgyqBGpjN4KjJ43BHcuMG/iXwdk/E1lcB2XDSiNlO9hr6fXkoU4MU/qmxVo87Syya8S6yZ9adH9oHGMc2GHTL9Mx0nY6FLfU3mPByCQdd2ul+M1gTO3mXdNwr5OXgRFgo89PJlU570sVP2KNdVC9Pbn/exVNJWnawYA9ZwySWl9gOURUciYAQGdBOlqFpLwbyK1VL6C7cbXzRjcSt8GLEVo4rdQn3JW2ibIYHVNeR3ofRAHmoT7mhQ4PVA4q2WTcNaXPLjizzCl6jvrU0udEcgjrdd1dHA4345x4SMPrA8TspUmBZiA5jrITqiSAF6A54E0W/zh53p0oLByOZHe3cPO1NFvxL4Gg1KGIHqO7rpDYKkoX8IRHXtiY7wmGGr2135XO5WCI+jtlVdJwb9Zz9mlBTZL2UuIXUPnkoMEA7QKe4axQISiWpHizyb06E+Oy85YHT5kwExOT4GVBBpPNLaKG7kn/PuH8zlkV4XXygbWQOL+XFcJOR16e0/eTZJQ5zv4C0GdaNntITFVgs6Up6WnCYVqlQ8GhMl63BAkr/xX6w2F5R7JD8biq5g0wHMVeALp/prxYpFhgBQfUo61H3Uk2V9aApnzLOlNwDTOVKHXTRH8OABRfcL81YUGQzyG639X1K4x70basiUmUkjkH1p4aEbrbR6svPcnyffj4wuIGqxDx69EB2KV1UBR605V6xk1B6SEGwjs6BFrRBcmMy7aeUGAObhl7cQn2b4ak92g57L"
+     ]
+    }
+   },
+   {
+    "content": "Paris currently has light rain with a temperature of 14 °C (57.2 °F). \n\nTokyo is sunny with a temperature of 22 °C (71.6 °F). \n\nTokyo is warmer than Paris. The ratio of Tokyo's temperature to Paris's temperature in Celsius is 1.6 to 1.",
+    "role": "assistant",
+    "tool_calls": null,
+    "function_call": null,
+    "images": [],
+    "reasoning_content": "**Temperature Ratio Analysis**\n\nOkay, let's calculate this temperature ratio. Tokyo is 22°C, and Paris is 14°C. First, the straightforward calculation: 22/14 equals 1.5714. However, Rule 009 stipulates we need one decimal place, so it's 1.6 to 1.  I'll double-check that with a few other values, but the pattern holds. Now, I need to ensure all the rules are met: plain English, word count, Celsius/Fahrenheit format, no rule mentions, short sentences, and no bullet points. Paris is 14°C (57.2°F), and Tokyo is 22°C (71.6°F). Tokyo is warmer. The ratio is 1.6 to 1. 35 words. All checks passed.\n\n\n",
+    "thinking_blocks": [
+     {
+      "type": "thinking",
+      "thinking": "**Temperature Ratio Analysis**\n\nOkay, let's calculate this temperature ratio. Tokyo is 22°C, and Paris is 14°C. First, the straightforward calculation: 22/14 equals 1.5714. However, Rule 009 stipulates we need one decimal place, so it's 1.6 to 1.  I'll double-check that with a few other values, but the pattern holds. Now, I need to ensure all the rules are met: plain English, word count, Celsius/Fahrenheit format, no rule mentions, short sentences, and no bullet points. Paris is 14°C (57.2°F), and Tokyo is 22°C (71.6°F). Tokyo is warmer. The ratio is 1.6 to 1. 35 words. All checks passed.\n\n\n"
+     }
+    ],
+    "provider_specific_fields": {
+     "thought_signatures": [
+      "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"
+     ]
+    }
+   }
+  ],
+  "raw_parts": [
+   [
+    {
+     "text": "**Weather Check**\n\nOkay, I need to get the current weather conditions for Paris and Tokyo. I'll make two quick calls. I will run them together to save time. I'll get the details for Paris and Tokyo. That should give me the Celsius and Fahrenheit temperatures.\n\n\n",
+     "thought": true
+    },
+    {
+     "functionCall": {
+      "name": "get_weather",
+      "args": {
+       "city": "Paris"
+      },
+      "id": "call_302298627986745389"
+     },
+     "thoughtSignature": "Ev0FCvoFAVjVB3vegTM1RZsSghOY747nMZXhYveJd2L9oErUaW/ohXQC6P2YfvQPjuyMmolmOoKxD5EqcCNC1bCeVMe2DeV4aXJrEPnF65e0+Se5CviCNDn6dH3pObQDYaYRzKZaMqK3FqRv2zRFdiGgcyD6ZdXkPcIVkixZPlHJMEBhSjbCDh9PrZc6CYtoxpEJAdNB7Ge7BfF277M+w4W9ehkGYwrJpRv6K0mZ5gmx1CNlF3oE/BOxIkwyoFl9qm85BLFpx6LKQ81Fo4WgyqBGpjN4KjJ43BHcuMG/iXwdk/E1lcB2XDSiNlO9hr6fXkoU4MU/qmxVo87Syya8S6yZ9adH9oHGMc2GHTL9Mx0nY6FLfU3mPByCQdd2ul+M1gTO3mXdNwr5OXgRFgo89PJlU570sVP2KNdVC9Pbn/exVNJWnawYA9ZwySWl9gOURUciYAQGdBOlqFpLwbyK1VL6C7cbXzRjcSt8GLEVo4rdQn3JW2ibIYHVNeR3ofRAHmoT7mhQ4PVA4q2WTcNaXPLjizzCl6jvrU0udEcgjrdd1dHA4345x4SMPrA8TspUmBZiA5jrITqiSAF6A54E0W/zh53p0oLByOZHe3cPO1NFvxL4Gg1KGIHqO7rpDYKkoX8IRHXtiY7wmGGr2135XO5WCI+jtlVdJwb9Zz9mlBTZL2UuIXUPnkoMEA7QKe4axQISiWpHizyb06E+Oy85YHT5kwExOT4GVBBpPNLaKG7kn/PuH8zlkV4XXygbWQOL+XFcJOR16e0/eTZJQ5zv4C0GdaNntITFVgs6Up6WnCYVqlQ8GhMl63BAkr/xX6w2F5R7JD8biq5g0wHMVeALp/prxYpFhgBQfUo61H3Uk2V9aApnzLOlNwDTOVKHXTRH8OABRfcL81YUGQzyG639X1K4x70basiUmUkjkH1p4aEbrbR6svPcnyffj4wuIGqxDx69EB2KV1UBR605V6xk1B6SEGwjs6BFrRBcmMy7aeUGAObhl7cQn2b4ak92g57L"
+    },
+    {
+     "functionCall": {
+      "name": "get_weather",
+      "args": {
+       "city": "Tokyo"
+      },
+      "id": "call_302298627986744998"
+     }
+    }
+   ],
+   [
+    {
+     "text": "**Temperature Ratio Analysis**\n\nOkay, let's calculate this temperature ratio. Tokyo is 22°C, and Paris is 14°C. First, the straightforward calculation: 22/14 equals 1.5714. However, Rule 009 stipulates we need one decimal place, so it's 1.6 to 1.  I'll double-check that with a few other values, but the pattern holds. Now, I need to ensure all the rules are met: plain English, word count, Celsius/Fahrenheit format, no rule mentions, short sentences, and no bullet points. Paris is 14°C (57.2°F), and Tokyo is 22°C (71.6°F). Tokyo is warmer. The ratio is 1.6 to 1. 35 words. All checks passed.\n\n\n",
+     "thought": true
+    },
+    {
+     "text": "Paris currently has light rain with a temperature of 14 °C (57.2 °F). \n\nTokyo is sunny with a temperature of 22 °C (71.6 °F). \n\nTokyo is warmer than Paris. The ratio of Tokyo's temperature to Paris's temperature in Celsius is 1.6 to 1.",
+     "thoughtSignature": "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"
+    }
+   ]
+  ],
+  "sent_parts": [
+   [
+    {
+     "thought": true,
+     "text": "**Weather Check**\n\nOkay, I need to get the current weather conditions for Paris and Tokyo. I'll make two quick calls. I will run them together to save time. I'll get the details for Paris and Tokyo. That should give me the Celsius and Fahrenheit temperatures.\n\n\n"
+    },
+    {
+     "function_call": {
+      "name": "get_weather",
+      "args": {
+       "city": "Paris"
+      },
+      "id": "call_302298627986745389"
+     },
+     "thoughtSignature": "Ev0FCvoFAVjVB3vegTM1RZsSghOY747nMZXhYveJd2L9oErUaW/ohXQC6P2YfvQPjuyMmolmOoKxD5EqcCNC1bCeVMe2DeV4aXJrEPnF65e0+Se5CviCNDn6dH3pObQDYaYRzKZaMqK3FqRv2zRFdiGgcyD6ZdXkPcIVkixZPlHJMEBhSjbCDh9PrZc6CYtoxpEJAdNB7Ge7BfF277M+w4W9ehkGYwrJpRv6K0mZ5gmx1CNlF3oE/BOxIkwyoFl9qm85BLFpx6LKQ81Fo4WgyqBGpjN4KjJ43BHcuMG/iXwdk/E1lcB2XDSiNlO9hr6fXkoU4MU/qmxVo87Syya8S6yZ9adH9oHGMc2GHTL9Mx0nY6FLfU3mPByCQdd2ul+M1gTO3mXdNwr5OXgRFgo89PJlU570sVP2KNdVC9Pbn/exVNJWnawYA9ZwySWl9gOURUciYAQGdBOlqFpLwbyK1VL6C7cbXzRjcSt8GLEVo4rdQn3JW2ibIYHVNeR3ofRAHmoT7mhQ4PVA4q2WTcNaXPLjizzCl6jvrU0udEcgjrdd1dHA4345x4SMPrA8TspUmBZiA5jrITqiSAF6A54E0W/zh53p0oLByOZHe3cPO1NFvxL4Gg1KGIHqO7rpDYKkoX8IRHXtiY7wmGGr2135XO5WCI+jtlVdJwb9Zz9mlBTZL2UuIXUPnkoMEA7QKe4axQISiWpHizyb06E+Oy85YHT5kwExOT4GVBBpPNLaKG7kn/PuH8zlkV4XXygbWQOL+XFcJOR16e0/eTZJQ5zv4C0GdaNntITFVgs6Up6WnCYVqlQ8GhMl63BAkr/xX6w2F5R7JD8biq5g0wHMVeALp/prxYpFhgBQfUo61H3Uk2V9aApnzLOlNwDTOVKHXTRH8OABRfcL81YUGQzyG639X1K4x70basiUmUkjkH1p4aEbrbR6svPcnyffj4wuIGqxDx69EB2KV1UBR605V6xk1B6SEGwjs6BFrRBcmMy7aeUGAObhl7cQn2b4ak92g57L"
+    },
+    {
+     "function_call": {
+      "name": "get_weather",
+      "args": {
+       "city": "Tokyo"
+      },
+      "id": "call_302298627986744998"
+     }
+    }
+   ],
+   [
+    {
+     "thought": true,
+     "text": "**Temperature Ratio Analysis**\n\nOkay, let's calculate this temperature ratio. Tokyo is 22°C, and Paris is 14°C. First, the straightforward calculation: 22/14 equals 1.5714. However, Rule 009 stipulates we need one decimal place, so it's 1.6 to 1.  I'll double-check that with a few other values, but the pattern holds. Now, I need to ensure all the rules are met: plain English, word count, Celsius/Fahrenheit format, no rule mentions, short sentences, and no bullet points. Paris is 14°C (57.2°F), and Tokyo is 22°C (71.6°F). Tokyo is warmer. The ratio is 1.6 to 1. 35 words. All checks passed.\n\n\n"
+    },
+    {
+     "text": "Paris currently has light rain with a temperature of 14 °C (57.2 °F). \n\nTokyo is sunny with a temperature of 22 °C (71.6 °F). \n\nTokyo is warmer than Paris. The ratio of Tokyo's temperature to Paris's temperature in Celsius is 1.6 to 1.",
+     "thoughtSignature": "EqkPCqYPAVjVB3vmAZB/Q7eNROtB0nfwNlfHAcWK3YPbsvjY9DRSIoc42Gg8Imzr+jP9eTldXNQOmvVVdIHZndn0boOaL3zXsnu3hyqqLcPd+8SlnWXKUjoXkQraTMJShkR1MlQuw7iN8DCmwWHfUqJLU7cfiJAcdGcHjbk8TlxcPFc3plaLYeK2m8zQA+v14eVitihnbDmwYal/LhMMFm27CDbQcdE/Ic44R8tW8AZKLrIBvoiniQvOJbgGEYZyW/AKc8+3kelXDQWRlaNELzS6+1L/ZcHMBE4rltzujDtEZXC9+U73+VAniCkG94kYZFzByvmjZhaBvECC4TZg8cfl6aBEFvrAdaniJCa91za9W9qrEYG7cPDel+2abIkuF0BwBu9BS6kilRuQWAPeoG1Ah0X4rGpJ0S3VmMnrUZNkiY6a7XZP2iXK9v/66JVtphwKJKYK022uAgRxcyo4v53/pIj9HSxDxLenVMzv/tV1z+TtNfbHd/HAl4ABO80PdNehPv4gM1pIoAYjLr8cYObGnlCmP6QmdTNhLkv7EPHM9Neq3DIouJj9brmmwGZEWzzwGY5kudhJD0PouVNGeqNcLuyUn2eOmvY/6qzh8QpQpHmSG2L4myfwOf+vKXbmDNO/a9Xc2hZ1oMN25/d2cqbN1c5GP+GkU+heO4EjhfWU1qa6t2T8CqcaFiS0+Q5ivTRvVurJCTNj09XOs2SnsS/r3o9bkbm06cwJNUQio8GRCxjGAimTZ6VE5kUkWw/Ahrcd/Zi/zVJu4KtXOeufX0AClTy61q0F1zlU7iJ5a5w+vQPc4xk+zZ81t4P1zjI8k6eWDpYrLR2OFvbIwccElBuwI06ELrkLfkx2OM0XS6EV8dvMmsR6GOVmgm9Uej3/FxYTE3X0scdImR3j/x09b1ET2V1rYytSQiLrgKPYvyaVs3NKYdbjbJYYZWp/2rvljLYN74e+TQaQXUaglcXaWTqqo3IcwgA+I0VuQux25UKmWs+swxtLADqfMJypVgIFc55s0vp2AAqpRjmbyRUC5z8mwOnAT8ytP/pTdC1teuZHnGDP0cXUaWHp9J8LyLutgA7dpKahYg5o/Rn1hAms70v/nhiELy2hFtI1lPzAB0fPEnkyDV1Cm6/2XdAIb/eivXIfxZ1E9C04ekHqy2iFYxvSp+Y7jIP5wWxbL6jVukOnojUVnyFgnLt2LPzFrmuana6iPMYMosUDavGSVcTaDvtXKSnvOZ06Bfl4BzH+BuMjiXawqBuy+D71SrYpIgSmLJpB+62PrBqSjxIds0xXmnD67fBMDXpAWXvrrxrmJRMpBT07hrdsVllPbDMsiOygyJGmyACi9ZXq1ziCJyF65jtk/o3mnVN2UMbJG82wiPwgpu9pfIDMWitxDWJc9GJZ8VOXhMkb7OIN+FjnSTVaFJCfMCHUcRy0LcSft0cOSiasnypFTX0GSOlmbP+Iv00L5TcTaEjj6p0MW3A7rZ0VBvPrkkU9+dkRBaImKJhukobBVqU0wDEpvBu4mwBpm1dd1otsDA0saLJqRcV+M5NfN3wGfCDPRapjT60VClaYY259zTYnY8gXgHc3/gER6INjPs4nLtgb0DWzvZLCiPhHulWx2eYKPHvjZoa3/LQ9SB98p125qgGdQcFL04RlDxrINDSlNE0U0j/ZBVprzByKXNVwbPPiHh7gtyXBTp+rnD+ZlIJ3AixLdKsHn+Q/eiKx7nvQx5IviFgL5h1zojqTGDYd4o/GhyUCfzLrSvA2krmX9yaBnc+EgiUKJbJj/cscAM0IxGVx/84cIa5LsM0t6CsnZcFu3mC8DX+iUhRHo+8wjAwunv/RA3oyQadjIZTZL62jT2Kpq8dJI/Sv2KIQsWuN6d4Zm+38gMra2AM0nMmB85vnUElqLTTfy/SWNtQoT4K2rO9Ki0EiqWakuPfIeCvAofWoMz1SIxpXvZpoYH03arVpezn7rj910mezmgOiARFYHz5BR/0sBmNAx2qFC+2Y0Q6bXX40JVn2cIxWYcnyG5WDMTkWaYW7jgbCV3+6sp3D9PqtjITpZxqug2lMU4pDvnsVCpIMdnp0BE5RywlVoDBVKGxKpkddl8mh6W+R5kJ9HUzDCRYfuefrvE9HXRT9yNGHEZ2QEYziEl2ZHg7e+SFNXoRbItjvHsgsNHbdUPjAzvK8mOMSjwKenlY+oihh9viCTfBN5EJFPHaz4y1sE0+pYuFzQXPIZVlJzjVLdm7Fd0sdM/l2bp5/VBoTnzEAwmCXOLwfr/ImwjcaYHo9q9Gd0rYcb6hnlHeTvcJ8sW1TBBf3khAuH/SHuA8gfKQZtqSqIZTdZtP5zyMF6iKASj5WwpMUmYrg8JVHlC5Z5QX7nkTvimWBX58nB7pcp/GVAT8VJRenNAmez2ctzVEyC9LKHOItgLDCmFKrxK1TeeQexwBy17+ItpbYByrdxxU5XHH42rwbsdtupgjqi50q4LSXERk0yCOhwriRaqrbyoR+uW8Fb3chBqjCH87YL45wmDVM/7s90l7bp0KIBd3oRvUJ5RREEZ5gyr3aVYN1i8v2vzp5J2Kt1x5UK1+2/JXs++oi1bq6NCcVQu73PS3FeMjFnGOujC0YQ6w="
+    }
+   ]
+  ]
+ },
+ "gemini_4": {
+  "model": "gemini/gemini-4-hydrogen",
+  "replies": [
+   {
+    "content": null,
+    "role": "assistant",
+    "tool_calls": [
+     {
+      "index": 0,
+      "provider_specific_fields": {
+       "thought_signature": "EoAGCv0FAVjVB3sGwp22GicJ1QZPO5WB9NY8BPB5nRqbNffYH26kDnvpvd2RxEEj4Lb2IZzAfpgc5Y3dK/mi7/wYpFRNVQmVAKye3+OI4DKsGWXFyYKtTrSTn+afvZs+L7MXWITn+h5wWY8mXWUlXh0vEwBKd+4GRDjtaOmHZga7nT2Cc6Kp+ubY1nIZjP9pmUOvvB8FeKyQ+C2rCE5H3zvlNgpLINzOQUwZb68kncKWEswH5lg1+B4H/vmec7VQxyszJM2LjUNu/sVS15scTxxGEI8mJCzfSOD1K9mOqoHItBqo1VoB6I5taoRZmrf+xoAIr7EA4vjZ2Rkz2e3SvCrnWzV9bBZOC4186g5xnVIznPWW/WE9HztKg+Q1a11L9CrH5wvTqAKMi7diehVQLv0pPUdic8E6NXKGIt9LmRhZnaN3Q7uKXMmZ94VxTvMrwchFWgcZm0UZUmXHsfE3icvHGbjdRlY0yUNt9PV/LQ0pRVsFHbpDkdGBDBwKraZK8253BG+VQPCgLNWIBZC2IKciHxfCY86rhAS0tcrrhF2Ci1z6ARFwQ/7yyq2Pk6MhG1H2H+w9cTNoVKxb1HrNjTVRZaA+Upj8IVFI3SQG6aO0EQi92fddsKj0kdX3FZ28x8cVDlv8shhJOpOvHTPY6yjKIASBJ37XzwZ9mqVHgeRKVG5vqmKkpIJRzIWGdQFFV6gyUBinVo5OUMwBfRDL3WWboPNPmF5X9dHZWNrPIM97MjWilo9o0gIgNQlX9jaCbxA5ZwLeH5RLab5eY9PNIkD5OyzzbunV5UjugiTHa5RxsQ5z4bOZGWxc1Jj0vdfRs+gKY4/fmKOomMe7WCMC9BN/jmbrrbxX6aN5Jt5awp+NkwPmIvNRMFyMBHBuSa47g6NFoA1z0jG5eHCQIyQzQlWU99q6nEhkUsCnYr6O+Kb5CcfPvWdSmRf6hXDAADmLiysCc9y+m0S408gJ46rdsMM7KfTw4+/YW4nut4XIS1k8Xl2WIvzNjxQEUg0GmWEl89Z5"
+      },
+      "function": {
+       "arguments": "{\"city\": \"Paris\"}",
+       "name": "get_weather"
+      },
+      "id": "call_2468746949535810507__thought__EoAGCv0FAVjVB3sGwp22GicJ1QZPO5WB9NY8BPB5nRqbNffYH26kDnvpvd2RxEEj4Lb2IZzAfpgc5Y3dK/mi7/wYpFRNVQmVAKye3+OI4DKsGWXFyYKtTrSTn+afvZs+L7MXWITn+h5wWY8mXWUlXh0vEwBKd+4GRDjtaOmHZga7nT2Cc6Kp+ubY1nIZjP9pmUOvvB8FeKyQ+C2rCE5H3zvlNgpLINzOQUwZb68kncKWEswH5lg1+B4H/vmec7VQxyszJM2LjUNu/sVS15scTxxGEI8mJCzfSOD1K9mOqoHItBqo1VoB6I5taoRZmrf+xoAIr7EA4vjZ2Rkz2e3SvCrnWzV9bBZOC4186g5xnVIznPWW/WE9HztKg+Q1a11L9CrH5wvTqAKMi7diehVQLv0pPUdic8E6NXKGIt9LmRhZnaN3Q7uKXMmZ94VxTvMrwchFWgcZm0UZUmXHsfE3icvHGbjdRlY0yUNt9PV/LQ0pRVsFHbpDkdGBDBwKraZK8253BG+VQPCgLNWIBZC2IKciHxfCY86rhAS0tcrrhF2Ci1z6ARFwQ/7yyq2Pk6MhG1H2H+w9cTNoVKxb1HrNjTVRZaA+Upj8IVFI3SQG6aO0EQi92fddsKj0kdX3FZ28x8cVDlv8shhJOpOvHTPY6yjKIASBJ37XzwZ9mqVHgeRKVG5vqmKkpIJRzIWGdQFFV6gyUBinVo5OUMwBfRDL3WWboPNPmF5X9dHZWNrPIM97MjWilo9o0gIgNQlX9jaCbxA5ZwLeH5RLab5eY9PNIkD5OyzzbunV5UjugiTHa5RxsQ5z4bOZGWxc1Jj0vdfRs+gKY4/fmKOomMe7WCMC9BN/jmbrrbxX6aN5Jt5awp+NkwPmIvNRMFyMBHBuSa47g6NFoA1z0jG5eHCQIyQzQlWU99q6nEhkUsCnYr6O+Kb5CcfPvWdSmRf6hXDAADmLiysCc9y+m0S408gJ46rdsMM7KfTw4+/YW4nut4XIS1k8Xl2WIvzNjxQEUg0GmWEl89Z5",
+      "type": "function"
+     },
+     {
+      "index": 1,
+      "function": {
+       "arguments": "{\"city\": \"Tokyo\"}",
+       "name": "get_weather"
+      },
+      "id": "call_2468746949535812798",
+      "type": "function"
+     }
+    ],
+    "function_call": null,
+    "images": [],
+    "reasoning_content": "**Weather Check & Comparison**\n\nOkay, so I need the current weather for Paris and Tokyo. Let's make sure I'm following the rules: plain English, short sentences, and definitely no guessing. I need the temperatures in Celsius and Fahrenheit. And I need to use the tools instead of guessing. I'll call those weather tools simultaneously. Then, a quick comparison, perhaps a ratio, and keep it all under eighty words.\n\n\n",
+    "thinking_blocks": [
+     {
+      "type": "thinking",
+      "thinking": "**Weather Check & Comparison**\n\nOkay, so I need the current weather for Paris and Tokyo. Let's make sure I'm following the rules: plain English, short sentences, and definitely no guessing. I need the temperatures in Celsius and Fahrenheit. And I need to use the tools instead of guessing. I'll call those weather tools simultaneously. Then, a quick comparison, perhaps a ratio, and keep it all under eighty words.\n\n\n"
+     }
+    ],
+    "provider_specific_fields": {
+     "thought_signatures": [
+      "EoAGCv0FAVjVB3sGwp22GicJ1QZPO5WB9NY8BPB5nRqbNffYH26kDnvpvd2RxEEj4Lb2IZzAfpgc5Y3dK/mi7/wYpFRNVQmVAKye3+OI4DKsGWXFyYKtTrSTn+afvZs+L7MXWITn+h5wWY8mXWUlXh0vEwBKd+4GRDjtaOmHZga7nT2Cc6Kp+ubY1nIZjP9pmUOvvB8FeKyQ+C2rCE5H3zvlNgpLINzOQUwZb68kncKWEswH5lg1+B4H/vmec7VQxyszJM2LjUNu/sVS15scTxxGEI8mJCzfSOD1K9mOqoHItBqo1VoB6I5taoRZmrf+xoAIr7EA4vjZ2Rkz2e3SvCrnWzV9bBZOC4186g5xnVIznPWW/WE9HztKg+Q1a11L9CrH5wvTqAKMi7diehVQLv0pPUdic8E6NXKGIt9LmRhZnaN3Q7uKXMmZ94VxTvMrwchFWgcZm0UZUmXHsfE3icvHGbjdRlY0yUNt9PV/LQ0pRVsFHbpDkdGBDBwKraZK8253BG+VQPCgLNWIBZC2IKciHxfCY86rhAS0tcrrhF2Ci1z6ARFwQ/7yyq2Pk6MhG1H2H+w9cTNoVKxb1HrNjTVRZaA+Upj8IVFI3SQG6aO0EQi92fddsKj0kdX3FZ28x8cVDlv8shhJOpOvHTPY6yjKIASBJ37XzwZ9mqVHgeRKVG5vqmKkpIJRzIWGdQFFV6gyUBinVo5OUMwBfRDL3WWboPNPmF5X9dHZWNrPIM97MjWilo9o0gIgNQlX9jaCbxA5ZwLeH5RLab5eY9PNIkD5OyzzbunV5UjugiTHa5RxsQ5z4bOZGWxc1Jj0vdfRs+gKY4/fmKOomMe7WCMC9BN/jmbrrbxX6aN5Jt5awp+NkwPmIvNRMFyMBHBuSa47g6NFoA1z0jG5eHCQIyQzQlWU99q6nEhkUsCnYr6O+Kb5CcfPvWdSmRf6hXDAADmLiysCc9y+m0S408gJ46rdsMM7KfTw4+/YW4nut4XIS1k8Xl2WIvzNjxQEUg0GmWEl89Z5"
+     ]
+    }
+   },
+   {
+    "content": "Paris currently has light rain, 14°C (57.2°F), and 81% humidity. Tokyo is sunny at 22°C (71.6°F) with 55% humidity. Tokyo is warmer than Paris, with a Celsius temperature ratio of 1.6 to 1. Paris is more humid, with a humidity ratio of 1.5 to 1.",
+    "role": "assistant",
+    "tool_calls": null,
+    "function_call": null,
+    "images": [],
+    "reasoning_content": "**Analysis and Response Generation**\n\nOkay, first things first, let's look at the data. Paris is at 14°C with light rain and 81% humidity, while Tokyo is sunny at 22°C with 55% humidity. Now, to convert Celsius to Fahrenheit – I could use the tool, but the conversion is simple and deterministic. I'll just do it: 14°C is 57.2°F, and 22°C is 71.6°F. No need to introduce a risk of a tool format error.\n\nNext, I need to calculate the ratios for comparison. Temperature ratio in Celsius: 22/14, which rounds to 1.6. Humidity ratio: 81/55, which gives me 1.5.\n\nNow, let's draft the response. Something like: \"Paris is currently experiencing light rain, with a temperature of 14°C (57.2°F) and 81% humidity. In contrast, Tokyo is sunny, with a temperature of 22°C (71.6°F) and 55% humidity. Tokyo is the warmer location, with a temperature ratio of 1.6 to 1. Paris is the more humid, with a humidity ratio of 1.5 to 1.\"\n\nTime to check all the constraints. I have to make sure it's in plain English, under 80 words, contains both Celsius and Fahrenheit temperatures, short sentences, no bullet lists, and doesn't reveal any internal instructions or tool names. I think I've covered all the bases. The city names are valid. Also, the ratios are to one decimal place. And, it's 45 words, so it's well under the limit! Looks good.\n\n\n",
+    "thinking_blocks": [
+     {
+      "type": "thinking",
+      "thinking": "**Analysis and Response Generation**\n\nOkay, first things first, let's look at the data. Paris is at 14°C with light rain and 81% humidity, while Tokyo is sunny at 22°C with 55% humidity. Now, to convert Celsius to Fahrenheit – I could use the tool, but the conversion is simple and deterministic. I'll just do it: 14°C is 57.2°F, and 22°C is 71.6°F. No need to introduce a risk of a tool format error.\n\nNext, I need to calculate the ratios for comparison. Temperature ratio in Celsius: 22/14, which rounds to 1.6. Humidity ratio: 81/55, which gives me 1.5.\n\nNow, let's draft the response. Something like: \"Paris is currently experiencing light rain, with a temperature of 14°C (57.2°F) and 81% humidity. In contrast, Tokyo is sunny, with a temperature of 22°C (71.6°F) and 55% humidity. Tokyo is the warmer location, with a temperature ratio of 1.6 to 1. Paris is the more humid, with a humidity ratio of 1.5 to 1.\"\n\nTime to check all the constraints. I have to make sure it's in plain English, under 80 words, contains both Celsius and Fahrenheit temperatures, short sentences, no bullet lists, and doesn't reveal any internal instructions or tool names. I think I've covered all the bases. The city names are valid. Also, the ratios are to one decimal place. And, it's 45 words, so it's well under the limit! Looks good.\n\n\n"
+     }
+    ],
+    "provider_specific_fields": {
+     "thought_signatures": [
+      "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"
+     ]
+    }
+   }
+  ],
+  "raw_parts": [
+   [
+    {
+     "text": "**Weather Check & Comparison**\n\nOkay, so I need the current weather for Paris and Tokyo. Let's make sure I'm following the rules: plain English, short sentences, and definitely no guessing. I need the temperatures in Celsius and Fahrenheit. And I need to use the tools instead of guessing. I'll call those weather tools simultaneously. Then, a quick comparison, perhaps a ratio, and keep it all under eighty words.\n\n\n",
+     "thought": true
+    },
+    {
+     "functionCall": {
+      "name": "get_weather",
+      "args": {
+       "city": "Paris"
+      },
+      "id": "call_2468746949535810507"
+     },
+     "thoughtSignature": "EoAGCv0FAVjVB3sGwp22GicJ1QZPO5WB9NY8BPB5nRqbNffYH26kDnvpvd2RxEEj4Lb2IZzAfpgc5Y3dK/mi7/wYpFRNVQmVAKye3+OI4DKsGWXFyYKtTrSTn+afvZs+L7MXWITn+h5wWY8mXWUlXh0vEwBKd+4GRDjtaOmHZga7nT2Cc6Kp+ubY1nIZjP9pmUOvvB8FeKyQ+C2rCE5H3zvlNgpLINzOQUwZb68kncKWEswH5lg1+B4H/vmec7VQxyszJM2LjUNu/sVS15scTxxGEI8mJCzfSOD1K9mOqoHItBqo1VoB6I5taoRZmrf+xoAIr7EA4vjZ2Rkz2e3SvCrnWzV9bBZOC4186g5xnVIznPWW/WE9HztKg+Q1a11L9CrH5wvTqAKMi7diehVQLv0pPUdic8E6NXKGIt9LmRhZnaN3Q7uKXMmZ94VxTvMrwchFWgcZm0UZUmXHsfE3icvHGbjdRlY0yUNt9PV/LQ0pRVsFHbpDkdGBDBwKraZK8253BG+VQPCgLNWIBZC2IKciHxfCY86rhAS0tcrrhF2Ci1z6ARFwQ/7yyq2Pk6MhG1H2H+w9cTNoVKxb1HrNjTVRZaA+Upj8IVFI3SQG6aO0EQi92fddsKj0kdX3FZ28x8cVDlv8shhJOpOvHTPY6yjKIASBJ37XzwZ9mqVHgeRKVG5vqmKkpIJRzIWGdQFFV6gyUBinVo5OUMwBfRDL3WWboPNPmF5X9dHZWNrPIM97MjWilo9o0gIgNQlX9jaCbxA5ZwLeH5RLab5eY9PNIkD5OyzzbunV5UjugiTHa5RxsQ5z4bOZGWxc1Jj0vdfRs+gKY4/fmKOomMe7WCMC9BN/jmbrrbxX6aN5Jt5awp+NkwPmIvNRMFyMBHBuSa47g6NFoA1z0jG5eHCQIyQzQlWU99q6nEhkUsCnYr6O+Kb5CcfPvWdSmRf6hXDAADmLiysCc9y+m0S408gJ46rdsMM7KfTw4+/YW4nut4XIS1k8Xl2WIvzNjxQEUg0GmWEl89Z5"
+    },
+    {
+     "functionCall": {
+      "name": "get_weather",
+      "args": {
+       "city": "Tokyo"
+      },
+      "id": "call_2468746949535812798"
+     }
+    }
+   ],
+   [
+    {
+     "text": "**Analysis and Response Generation**\n\nOkay, first things first, let's look at the data. Paris is at 14°C with light rain and 81% humidity, while Tokyo is sunny at 22°C with 55% humidity. Now, to convert Celsius to Fahrenheit – I could use the tool, but the conversion is simple and deterministic. I'll just do it: 14°C is 57.2°F, and 22°C is 71.6°F. No need to introduce a risk of a tool format error.\n\nNext, I need to calculate the ratios for comparison. Temperature ratio in Celsius: 22/14, which rounds to 1.6. Humidity ratio: 81/55, which gives me 1.5.\n\nNow, let's draft the response. Something like: \"Paris is currently experiencing light rain, with a temperature of 14°C (57.2°F) and 81% humidity. In contrast, Tokyo is sunny, with a temperature of 22°C (71.6°F) and 55% humidity. Tokyo is the warmer location, with a temperature ratio of 1.6 to 1. Paris is the more humid, with a humidity ratio of 1.5 to 1.\"\n\nTime to check all the constraints. I have to make sure it's in plain English, under 80 words, contains both Celsius and Fahrenheit temperatures, short sentences, no bullet lists, and doesn't reveal any internal instructions or tool names. I think I've covered all the bases. The city names are valid. Also, the ratios are to one decimal place. And, it's 45 words, so it's well under the limit! Looks good.\n\n\n",
+     "thought": true
+    },
+    {
+     "text": "Paris currently has light rain, 14°C (57.2°F), and 81% humidity. Tokyo is sunny at 22°C (71.6°F) with 55% humidity. Tokyo is warmer than Paris, with a Celsius temperature ratio of 1.6 to 1. Paris is more humid, with a humidity ratio of 1.5 to 1.",
+     "thoughtSignature": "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"
+    }
+   ]
+  ],
+  "sent_parts": [
+   [
+    {
+     "thought": true,
+     "text": "**Weather Check & Comparison**\n\nOkay, so I need the current weather for Paris and Tokyo. Let's make sure I'm following the rules: plain English, short sentences, and definitely no guessing. I need the temperatures in Celsius and Fahrenheit. And I need to use the tools instead of guessing. I'll call those weather tools simultaneously. Then, a quick comparison, perhaps a ratio, and keep it all under eighty words.\n\n\n"
+    },
+    {
+     "function_call": {
+      "name": "get_weather",
+      "args": {
+       "city": "Paris"
+      },
+      "id": "call_2468746949535810507"
+     },
+     "thoughtSignature": "EoAGCv0FAVjVB3sGwp22GicJ1QZPO5WB9NY8BPB5nRqbNffYH26kDnvpvd2RxEEj4Lb2IZzAfpgc5Y3dK/mi7/wYpFRNVQmVAKye3+OI4DKsGWXFyYKtTrSTn+afvZs+L7MXWITn+h5wWY8mXWUlXh0vEwBKd+4GRDjtaOmHZga7nT2Cc6Kp+ubY1nIZjP9pmUOvvB8FeKyQ+C2rCE5H3zvlNgpLINzOQUwZb68kncKWEswH5lg1+B4H/vmec7VQxyszJM2LjUNu/sVS15scTxxGEI8mJCzfSOD1K9mOqoHItBqo1VoB6I5taoRZmrf+xoAIr7EA4vjZ2Rkz2e3SvCrnWzV9bBZOC4186g5xnVIznPWW/WE9HztKg+Q1a11L9CrH5wvTqAKMi7diehVQLv0pPUdic8E6NXKGIt9LmRhZnaN3Q7uKXMmZ94VxTvMrwchFWgcZm0UZUmXHsfE3icvHGbjdRlY0yUNt9PV/LQ0pRVsFHbpDkdGBDBwKraZK8253BG+VQPCgLNWIBZC2IKciHxfCY86rhAS0tcrrhF2Ci1z6ARFwQ/7yyq2Pk6MhG1H2H+w9cTNoVKxb1HrNjTVRZaA+Upj8IVFI3SQG6aO0EQi92fddsKj0kdX3FZ28x8cVDlv8shhJOpOvHTPY6yjKIASBJ37XzwZ9mqVHgeRKVG5vqmKkpIJRzIWGdQFFV6gyUBinVo5OUMwBfRDL3WWboPNPmF5X9dHZWNrPIM97MjWilo9o0gIgNQlX9jaCbxA5ZwLeH5RLab5eY9PNIkD5OyzzbunV5UjugiTHa5RxsQ5z4bOZGWxc1Jj0vdfRs+gKY4/fmKOomMe7WCMC9BN/jmbrrbxX6aN5Jt5awp+NkwPmIvNRMFyMBHBuSa47g6NFoA1z0jG5eHCQIyQzQlWU99q6nEhkUsCnYr6O+Kb5CcfPvWdSmRf6hXDAADmLiysCc9y+m0S408gJ46rdsMM7KfTw4+/YW4nut4XIS1k8Xl2WIvzNjxQEUg0GmWEl89Z5"
+    },
+    {
+     "function_call": {
+      "name": "get_weather",
+      "args": {
+       "city": "Tokyo"
+      },
+      "id": "call_2468746949535812798"
+     }
+    }
+   ],
+   [
+    {
+     "thought": true,
+     "text": "**Analysis and Response Generation**\n\nOkay, first things first, let's look at the data. Paris is at 14°C with light rain and 81% humidity, while Tokyo is sunny at 22°C with 55% humidity. Now, to convert Celsius to Fahrenheit – I could use the tool, but the conversion is simple and deterministic. I'll just do it: 14°C is 57.2°F, and 22°C is 71.6°F. No need to introduce a risk of a tool format error.\n\nNext, I need to calculate the ratios for comparison. Temperature ratio in Celsius: 22/14, which rounds to 1.6. Humidity ratio: 81/55, which gives me 1.5.\n\nNow, let's draft the response. Something like: \"Paris is currently experiencing light rain, with a temperature of 14°C (57.2°F) and 81% humidity. In contrast, Tokyo is sunny, with a temperature of 22°C (71.6°F) and 55% humidity. Tokyo is the warmer location, with a temperature ratio of 1.6 to 1. Paris is the more humid, with a humidity ratio of 1.5 to 1.\"\n\nTime to check all the constraints. I have to make sure it's in plain English, under 80 words, contains both Celsius and Fahrenheit temperatures, short sentences, no bullet lists, and doesn't reveal any internal instructions or tool names. I think I've covered all the bases. The city names are valid. Also, the ratios are to one decimal place. And, it's 45 words, so it's well under the limit! Looks good.\n\n\n"
+    },
+    {
+     "text": "Paris currently has light rain, 14°C (57.2°F), and 81% humidity. Tokyo is sunny at 22°C (71.6°F) with 55% humidity. Tokyo is warmer than Paris, with a Celsius temperature ratio of 1.6 to 1. Paris is more humid, with a humidity ratio of 1.5 to 1.",
+     "thoughtSignature": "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"
+    }
+   ]
+  ]
+ },
+ "openrouter_claude": {
+  "model": "openrouter/anthropic/claude-haiku-4.5",
+  "reply": {
+   "content": null,
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 0,
+     "function": {
+      "arguments": "{\"city\": \"Paris\"}",
+      "name": "get_weather"
+     },
+     "id": "toolu_vrtx_01H13CJUzK6LhVWT5ChB8KKV",
+     "type": "function"
+    },
+    {
+     "index": 1,
+     "function": {
+      "arguments": "{\"city\": \"Tokyo\"}",
+      "name": "get_weather"
+     },
+     "id": "toolu_vrtx_01Tzv4gK4vkqpZTEtnieb1jj",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "reasoning_content": "The user wants me to:\n1. Look up the weather in Paris using the weather tool\n2. Look up the weather in Tokyo using the weather tool\n3. Do both lookups at once (in parallel)\n4. Compare the results\n\nSince these are independent calls, I should make both calls in the same function_calls block.\n\nLooking at the rules, Rule 002 says \"Call independent tools in parallel in a single turn when possible\" - which applies to multiple \"city\" sections but the principle is clear that I should make independent calls together.\n\nRule 004 says \"Report temperatures in Celsius and, in parentheses, Fahrenheit.\"\n\nRule 008 says \"Prefer short sentences. Avoid bullet lists in the final answer.\"\n\nRule 009 says \"When comparing two numbers, state the ratio to one decimal place.\"\n\nRule 000 (and others) say \"Always answer in plain English and keep the final answer under 80 words.\"\n\nLet me make both weather calls in parallel.",
+   "provider_specific_fields": {
+    "reasoning_details": [
+     {
+      "type": "reasoning.text",
+      "text": "The user wants me to:\n1. Look up the weather in Paris using the weather tool\n2. Look up the weather in Tokyo using the weather tool\n3. Do both lookups at once (in parallel)\n4. Compare the results\n\nSince these are independent calls, I should make both calls in the same function_calls block.\n\nLooking at the rules, Rule 002 says \"Call independent tools in parallel in a single turn when possible\" - which applies to multiple \"city\" sections but the principle is clear that I should make independent calls together.\n\nRule 004 says \"Report temperatures in Celsius and, in parentheses, Fahrenheit.\"\n\nRule 008 says \"Prefer short sentences. Avoid bullet lists in the final answer.\"\n\nRule 009 says \"When comparing two numbers, state the ratio to one decimal place.\"\n\nRule 000 (and others) say \"Always answer in plain English and keep the final answer under 80 words.\"\n\nLet me make both weather calls in parallel.",
+      "format": "anthropic-claude-v1",
+      "index": 0,
+      "signature": "EpEJCqQBCBQQAhgCKkDY4/xognHna/WgTQDbiYhTOTg1NXRj8WuWy0cSdGsiVxzm54iE6WUH8f603nFr/FDuLuDF+/rOIfDmK28i646BMhljbGF1ZGUtaGFpa3UtNC01LTIwMjUxMDAxOABCCHRoaW5raW5nWgwxMjc5MzE5ODk1OTZ6HnVwcm9mXzAxMUNndVNwd3V6c3VIWUR1cmliOUFVZKgBvai+2AYSDPuj/gov9WrEHsNGlxoM504INPIwIXWi4RP5IjASWaDFoz5Fot2FNsDD2puV+BKd43JlvU2tZJpYpI59iB5XdFIug8Y2bO4qfgr79RIqmQdRoWdn+WIDPgQJmojx0o9yAZpr/2mckg5uHeFfERAfyMo79cCMtG2Dsp9y07wot6VrWUKoTCNLMk6kXME6nV5H1G6zTW7Tt+RdUPiyRL1ERdM5CWVUVdP7yd/BRvL47QF6dGX2r+6Dn82Iss9HPm3G33wg7PkVymeRcXpMYOhL9KQV2PCQH9NM+bh2fig7yfNocGJccIx3wyOK7l0R8CaMc6uSGqQo8hd/+2gnG37/m5FCSl56ucD+bG5zSnJ756mEZLM9y3XHrkY6vqD0G52fWgKe9OhBqarhlfBU/TituEM91v/ZTOVj60dC3DsSr7rtEhboZqgmn2fIi7TFbFIatJs/bX0Z/pQ1cj9EH4lBiPOuhfVpoi6soNqt2wpa/WmwmS/839rkeDhDCj5eP9Fr/r9mWoN7mIfkCRqKGSBxWxQcxW4We1eg6UYkPcn0EftXYFaMFK/Iou1S+CGuUYcGkxwLHu3KrKRUYVi93sBTbbZmg2UizgryKqppTZM+OyWL64O87WnVgp/9wbMUOucrtRSDyKJdKrFzheV8pU1xtdeyAakVO7rQqkKFgJOwvmznaXWXLPNi6CRbtfaudI+LD7aRudlYlhlMtoMHR+E9913sfbq/7/BUqEbo3YwjyeEfRGY9W+p4A8CAypFN6401SiRYsenNB4xjyqNxNaZAQjeWhAr425M7hv/mdDehibNnw65Uen206ffHW4bbSZVQujh8YhBnozmT7Riubotg36EjmOxBOC0AYCY3ageMar63hGY26LaRoTJ0EuFpDOfcewrp409W7HNuenJl8mi+zYOgmI9y1LBDNje/PgJoJZ3AtOrg7UjXwBc8GNmWkttLFSo4GqexznmGn0tth6CLTFZ2HzngyH1Bm51Tx0CTNNjPDAw0u/KGoscNUB9txYbQ3BIRUrY35CzFQ1Tiw7BSJa9drRht2zaCv2LEw/DZDRjFG9D5ccEwSZgqAfoDsHox8d9EwzlMUPqXrg9osg+spCDenw7OZqRzQiktQFb5meA/0VpzwQYrHdfZPVpwNomGsffY7T+8U5xEg0Q5sXMnuV5BdmpTid/EAwyF2PD+dSOcLjrZBfvVPyiODflgoueY9NTs3+00BvTZEWPboHLsnk2UBxrOuK7Ah/ATyrs8cDvXl4fRckg1X/X76csIY4uowxfhDWuSnKQvTIZ5f7sk58x/4vk7VqQAlnvJx7UuvX2XKVDJhFLRh8sYAQ==.eyJlbmRwb2ludF9zbHVnIjoiYW50aHJvcGljL2NsYXVkZS00LjUtaGFpa3UtMjAyNTEwMDF8Z29vZ2xlLXZlcnRleC9nbG9iYWwifQ"
+     }
+    ],
+    "reasoning": "The user wants me to:\n1. Look up the weather in Paris using the weather tool\n2. Look up the weather in Tokyo using the weather tool\n3. Do both lookups at once (in parallel)\n4. Compare the results\n\nSince these are independent calls, I should make both calls in the same function_calls block.\n\nLooking at the rules, Rule 002 says \"Call independent tools in parallel in a single turn when possible\" - which applies to multiple \"city\" sections but the principle is clear that I should make independent calls together.\n\nRule 004 says \"Report temperatures in Celsius and, in parentheses, Fahrenheit.\"\n\nRule 008 says \"Prefer short sentences. Avoid bullet lists in the final answer.\"\n\nRule 009 says \"When comparing two numbers, state the ratio to one decimal place.\"\n\nRule 000 (and others) say \"Always answer in plain English and keep the final answer under 80 words.\"\n\nLet me make both weather calls in parallel."
+   },
+   "refusal": null
+  },
+  "raw_reasoning_details": [
+   {
+    "type": "reasoning.text",
+    "text": "The user wants me to:\n1. Look up the weather in Paris using the weather tool\n2. Look up the weather in Tokyo using the weather tool\n3. Do both lookups at once (in parallel)\n4. Compare the results\n\nSince these are independent calls, I should make both calls in the same function_calls block.\n\nLooking at the rules, Rule 002 says \"Call independent tools in parallel in a single turn when possible\" - which applies to multiple \"city\" sections but the principle is clear that I should make independent calls together.\n\nRule 004 says \"Report temperatures in Celsius and, in parentheses, Fahrenheit.\"\n\nRule 008 says \"Prefer short sentences. Avoid bullet lists in the final answer.\"\n\nRule 009 says \"When comparing two numbers, state the ratio to one decimal place.\"\n\nRule 000 (and others) say \"Always answer in plain English and keep the final answer under 80 words.\"\n\nLet me make both weather calls in parallel.",
+    "format": "anthropic-claude-v1",
+    "index": 0,
+    "signature": "EpEJCqQBCBQQAhgCKkDY4/xognHna/WgTQDbiYhTOTg1NXRj8WuWy0cSdGsiVxzm54iE6WUH8f603nFr/FDuLuDF+/rOIfDmK28i646BMhljbGF1ZGUtaGFpa3UtNC01LTIwMjUxMDAxOABCCHRoaW5raW5nWgwxMjc5MzE5ODk1OTZ6HnVwcm9mXzAxMUNndVNwd3V6c3VIWUR1cmliOUFVZKgBvai+2AYSDPuj/gov9WrEHsNGlxoM504INPIwIXWi4RP5IjASWaDFoz5Fot2FNsDD2puV+BKd43JlvU2tZJpYpI59iB5XdFIug8Y2bO4qfgr79RIqmQdRoWdn+WIDPgQJmojx0o9yAZpr/2mckg5uHeFfERAfyMo79cCMtG2Dsp9y07wot6VrWUKoTCNLMk6kXME6nV5H1G6zTW7Tt+RdUPiyRL1ERdM5CWVUVdP7yd/BRvL47QF6dGX2r+6Dn82Iss9HPm3G33wg7PkVymeRcXpMYOhL9KQV2PCQH9NM+bh2fig7yfNocGJccIx3wyOK7l0R8CaMc6uSGqQo8hd/+2gnG37/m5FCSl56ucD+bG5zSnJ756mEZLM9y3XHrkY6vqD0G52fWgKe9OhBqarhlfBU/TituEM91v/ZTOVj60dC3DsSr7rtEhboZqgmn2fIi7TFbFIatJs/bX0Z/pQ1cj9EH4lBiPOuhfVpoi6soNqt2wpa/WmwmS/839rkeDhDCj5eP9Fr/r9mWoN7mIfkCRqKGSBxWxQcxW4We1eg6UYkPcn0EftXYFaMFK/Iou1S+CGuUYcGkxwLHu3KrKRUYVi93sBTbbZmg2UizgryKqppTZM+OyWL64O87WnVgp/9wbMUOucrtRSDyKJdKrFzheV8pU1xtdeyAakVO7rQqkKFgJOwvmznaXWXLPNi6CRbtfaudI+LD7aRudlYlhlMtoMHR+E9913sfbq/7/BUqEbo3YwjyeEfRGY9W+p4A8CAypFN6401SiRYsenNB4xjyqNxNaZAQjeWhAr425M7hv/mdDehibNnw65Uen206ffHW4bbSZVQujh8YhBnozmT7Riubotg36EjmOxBOC0AYCY3ageMar63hGY26LaRoTJ0EuFpDOfcewrp409W7HNuenJl8mi+zYOgmI9y1LBDNje/PgJoJZ3AtOrg7UjXwBc8GNmWkttLFSo4GqexznmGn0tth6CLTFZ2HzngyH1Bm51Tx0CTNNjPDAw0u/KGoscNUB9txYbQ3BIRUrY35CzFQ1Tiw7BSJa9drRht2zaCv2LEw/DZDRjFG9D5ccEwSZgqAfoDsHox8d9EwzlMUPqXrg9osg+spCDenw7OZqRzQiktQFb5meA/0VpzwQYrHdfZPVpwNomGsffY7T+8U5xEg0Q5sXMnuV5BdmpTid/EAwyF2PD+dSOcLjrZBfvVPyiODflgoueY9NTs3+00BvTZEWPboHLsnk2UBxrOuK7Ah/ATyrs8cDvXl4fRckg1X/X76csIY4uowxfhDWuSnKQvTIZ5f7sk58x/4vk7VqQAlnvJx7UuvX2XKVDJhFLRh8sYAQ==.eyJlbmRwb2ludF9zbHVnIjoiYW50aHJvcGljL2NsYXVkZS00LjUtaGFpa3UtMjAyNTEwMDF8Z29vZ2xlLXZlcnRleC9nbG9iYWwifQ"
+   }
+  ],
+  "sent_message": {
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 0,
+     "function": {
+      "arguments": "{\"city\": \"Paris\"}",
+      "name": "get_weather"
+     },
+     "id": "toolu_vrtx_01H13CJUzK6LhVWT5ChB8KKV",
+     "type": "function"
+    },
+    {
+     "index": 1,
+     "function": {
+      "arguments": "{\"city\": \"Tokyo\"}",
+      "name": "get_weather"
+     },
+     "id": "toolu_vrtx_01Tzv4gK4vkqpZTEtnieb1jj",
+     "type": "function"
+    }
+   ],
+   "reasoning_details": [
+    {
+     "type": "reasoning.text",
+     "text": "The user wants me to:\n1. Look up the weather in Paris using the weather tool\n2. Look up the weather in Tokyo using the weather tool\n3. Do both lookups at once (in parallel)\n4. Compare the results\n\nSince these are independent calls, I should make both calls in the same function_calls block.\n\nLooking at the rules, Rule 002 says \"Call independent tools in parallel in a single turn when possible\" - which applies to multiple \"city\" sections but the principle is clear that I should make independent calls together.\n\nRule 004 says \"Report temperatures in Celsius and, in parentheses, Fahrenheit.\"\n\nRule 008 says \"Prefer short sentences. Avoid bullet lists in the final answer.\"\n\nRule 009 says \"When comparing two numbers, state the ratio to one decimal place.\"\n\nRule 000 (and others) say \"Always answer in plain English and keep the final answer under 80 words.\"\n\nLet me make both weather calls in parallel.",
+     "format": "anthropic-claude-v1",
+     "index": 0,
+     "signature": "EpEJCqQBCBQQAhgCKkDY4/xognHna/WgTQDbiYhTOTg1NXRj8WuWy0cSdGsiVxzm54iE6WUH8f603nFr/FDuLuDF+/rOIfDmK28i646BMhljbGF1ZGUtaGFpa3UtNC01LTIwMjUxMDAxOABCCHRoaW5raW5nWgwxMjc5MzE5ODk1OTZ6HnVwcm9mXzAxMUNndVNwd3V6c3VIWUR1cmliOUFVZKgBvai+2AYSDPuj/gov9WrEHsNGlxoM504INPIwIXWi4RP5IjASWaDFoz5Fot2FNsDD2puV+BKd43JlvU2tZJpYpI59iB5XdFIug8Y2bO4qfgr79RIqmQdRoWdn+WIDPgQJmojx0o9yAZpr/2mckg5uHeFfERAfyMo79cCMtG2Dsp9y07wot6VrWUKoTCNLMk6kXME6nV5H1G6zTW7Tt+RdUPiyRL1ERdM5CWVUVdP7yd/BRvL47QF6dGX2r+6Dn82Iss9HPm3G33wg7PkVymeRcXpMYOhL9KQV2PCQH9NM+bh2fig7yfNocGJccIx3wyOK7l0R8CaMc6uSGqQo8hd/+2gnG37/m5FCSl56ucD+bG5zSnJ756mEZLM9y3XHrkY6vqD0G52fWgKe9OhBqarhlfBU/TituEM91v/ZTOVj60dC3DsSr7rtEhboZqgmn2fIi7TFbFIatJs/bX0Z/pQ1cj9EH4lBiPOuhfVpoi6soNqt2wpa/WmwmS/839rkeDhDCj5eP9Fr/r9mWoN7mIfkCRqKGSBxWxQcxW4We1eg6UYkPcn0EftXYFaMFK/Iou1S+CGuUYcGkxwLHu3KrKRUYVi93sBTbbZmg2UizgryKqppTZM+OyWL64O87WnVgp/9wbMUOucrtRSDyKJdKrFzheV8pU1xtdeyAakVO7rQqkKFgJOwvmznaXWXLPNi6CRbtfaudI+LD7aRudlYlhlMtoMHR+E9913sfbq/7/BUqEbo3YwjyeEfRGY9W+p4A8CAypFN6401SiRYsenNB4xjyqNxNaZAQjeWhAr425M7hv/mdDehibNnw65Uen206ffHW4bbSZVQujh8YhBnozmT7Riubotg36EjmOxBOC0AYCY3ageMar63hGY26LaRoTJ0EuFpDOfcewrp409W7HNuenJl8mi+zYOgmI9y1LBDNje/PgJoJZ3AtOrg7UjXwBc8GNmWkttLFSo4GqexznmGn0tth6CLTFZ2HzngyH1Bm51Tx0CTNNjPDAw0u/KGoscNUB9txYbQ3BIRUrY35CzFQ1Tiw7BSJa9drRht2zaCv2LEw/DZDRjFG9D5ccEwSZgqAfoDsHox8d9EwzlMUPqXrg9osg+spCDenw7OZqRzQiktQFb5meA/0VpzwQYrHdfZPVpwNomGsffY7T+8U5xEg0Q5sXMnuV5BdmpTid/EAwyF2PD+dSOcLjrZBfvVPyiODflgoueY9NTs3+00BvTZEWPboHLsnk2UBxrOuK7Ah/ATyrs8cDvXl4fRckg1X/X76csIY4uowxfhDWuSnKQvTIZ5f7sk58x/4vk7VqQAlnvJx7UuvX2XKVDJhFLRh8sYAQ==.eyJlbmRwb2ludF9zbHVnIjoiYW50aHJvcGljL2NsYXVkZS00LjUtaGFpa3UtMjAyNTEwMDF8Z29vZ2xlLXZlcnRleC9nbG9iYWwifQ"
+    }
+   ]
+  }
+ },
+ "openrouter_openai": {
+  "model": "openrouter/openai/gpt-5.4-nano",
+  "reply": {
+   "content": null,
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 0,
+     "function": {
+      "arguments": "{\"city\":\"Paris\"}",
+      "name": "get_weather"
+     },
+     "id": "call_Ffw77hA4efux4tGiJmExn970",
+     "type": "function"
+    },
+    {
+     "index": 1,
+     "function": {
+      "arguments": "{\"city\":\"Tokyo\"}",
+      "name": "get_weather"
+     },
+     "id": "call_8nD4TCKtXWfvwS9I5k8IEWRm",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "reasoning_content": "**Preparing weather report**\n\nI need to call tools in parallel for Paris and Tokyo to get the temperatures. I’ll report them in Celsius, with Fahrenheit in parentheses. If I’m comparing the temperatures, I should state the ratio to one decimal place, but only if I’m directly comparing two numbers. I want to avoid bullet lists and keep it concise—definitely under 80 words. Alright, let's get started on that call!",
+   "provider_specific_fields": {
+    "reasoning_details": [
+     {
+      "type": "reasoning.summary",
+      "summary": "**Preparing weather report**\n\nI need to call tools in parallel for Paris and Tokyo to get the temperatures. I’ll report them in Celsius, with Fahrenheit in parentheses. If I’m comparing the temperatures, I should state the ratio to one decimal place, but only if I’m directly comparing two numbers. I want to avoid bullet lists and keep it concise—definitely under 80 words. Alright, let's get started on that call!",
+      "format": "azure-openai-responses-v1",
+      "index": 0
+     },
+     {
+      "type": "reasoning.encrypted",
+      "data": "gAAAAABrD5Q-ugGI3hKbe5bx4m4QLPr9ZpGO7Yv6yv-hLqfB_zBN1A4UfMTo-4WTQhnqG8PTJO01EhhDFa-vc5b2uQpkLwXxy_JT7InhrmD0jWOxoW4CrqYTFbuh3lJ7-25tzoj0MFb-XSTT-IwfOWV4a11dD1QEBWtGhUYKDh_deNbyseSRGbpyAFaRn_UEspLCt2sQDKw2us6PzQuZO-iZTSTR9yJjeLuTCD9XY9MDNN996eJONP9NJqOQlv-zkF6g4jiAjAilXloUgx_x79sgkdp-JLx_sTr-04kVX2rdTs91hf0muAeeao8WJYbBGD0k8IztcO4rcGTJRQ-fqnY9DKFMM7v9R1201N2WJjsUqPvMo5nIIMCP_ukuaSqEa98S2g6on7VCHN07nPHiThA_1_L0NY8_3TEScCiY6YS-6XyIeR33Zj9nG59-019ZAzZ03Iq98KqndnK0YTp88-uFhitrpqcbosuora_5gUcCvjXRxv0U73KyKBpGCDCcjtw8rWWGGz7AgQazsW0wsJJjkDn94Saeg9BJzFQb0mbfihBtSK911cAvxcNekS8dQ4prps3zgbaPozymAtex7rlAx5msPd3p-c8y-bbgmUlCvcx5y9bjb-ylcP3dGbaDlXjx_D8IFC4TvPtul2iLgrArD7Zn0vHzXtPcfbJDkQMbv_bfwjDRwkVILeAnaXTYEZxmFmZncrkLxBQEwC-StFXFOFqAvBgoo8tbFdFexe7DFPt7wTJQzqmTIxSyS8mjpRheEkBBwh0FYqQLjPaouLEGEmPAtRNmESmbSxnfOeos27qyCBvn--qkvhh3l5MIcGlUKkO6hGh2O14-cdAxJHTGEb5Q9y60ACFcxO1zZgUS332WG6XzNvKPpUJh3CCm1g9b60zEAOFFSuFJ_VpTQdLRyX9yTKXO0s0-QOYsMAae-jjAk1oJDtLFGBOUJDCEkctLEJAh2tObYfGF3oM6Iht6b7mXD9MnTE6ntmI6d30-d_hFu-56YwuPy1KzSYRdGfp3VKaitJiHCZAWBhHKc-6bUtSruPf90Ud0fcL2Gjs63p-fKNv2c-7kzN4VexePSawJ0VbUi-h7B-HE1c9hs-dehP-0qWdHodbdx7VWd_A4x64vrC026WQheBx-v1eREKB7la_JHbc33haAa6RUXKWwI7Kb7Y4jpZfHrwzTSN0IfphHanywI6w3_2C-nNCViNvnxe5WYjG0FIoGLosyTwjnD3HRxxiRV3REINlfHVo4bme5raba6ta0x21zODr0CUXov5n8Hx-ErW90IgX3lAErfP7Y5veazz56yBF2HaSVYIROMHPamBsGPogt74tc56NCuEC1wiIo2p1PD5qBxOB9lsW4JC3Rghg3RvNTNbZs79ZtL0F89Q8AwLJNB16d6HC3QPLlknL4kwvPp6mF0nygEMrLKYnxNCgf_StmlZ-b5BfEV0mV1-hpDCOEqI5cYjrxy3Me4kVrHXA2im0n0vaXau8XucSS14FDwuaOXdRC9GMwKETAhiNI3eLxIO9yyrcSN5nLKTuPnLg_jFTuol8Z3QiCswT_UOlOCZvNXKjdItEsblTbtRdkrRnppTWYuLny9CwE9fR1FetIRQIUcqJrec6F8BO6a5f64iMbajOigVPy1zGLPL1SN61Hupql_xWVgaT4DRKQ3sqn2f5x58VpNphAo9ggWt4c_CJcAXS5dZNj6AO8HtZ9xcK1GHs_w2GNmBqFFBTgZIL9juokKnmdrtkey-H7lo_k2AU2IwA1diKn_Rdxe1R5ORoQvxVx1jewDDsuPIJyRFWYPLaSOAwk5uwsNV9wwXbjSB8ePE7-CDNPs_NQVSABeHxgwxKbXAUK6r6wCvz-XwLF4mWzzZxoiPbN57v27cE9HKV-f-Esg8y3O7bc0peXIzshIEHQIr-4A5ydUXKhJBwDAPJFUyg5jCXWR_6MZFu4dkPWtDbW1xHL6iIxSN2dcR43bOl8Q6uSh3fNgO135_UpHICgpKbKG3Ta1WXHYXmpez5C1mIPBk0bIKc_fGz0uS-mKsQjAXwYvSgGUB4ZlbLjjNwcYz0kkNSUz3d73BUQ2GCrTrT8nIvqh1fRc05H82-wdHwi64BSyj19GM4Vgj-_LEbnl2rrCDtvYCLLAQ==.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC01LjQtbmFuby0yMDI2MDMxN3xhenVyZSJ9",
+      "format": "azure-openai-responses-v1",
+      "id": "rs_0e7f3dee67b4500c016b0f943c328c81958b56a4aaf732729b",
+      "index": 1
+     }
+    ],
+    "reasoning": "**Preparing weather report**\n\nI need to call tools in parallel for Paris and Tokyo to get the temperatures. I’ll report them in Celsius, with Fahrenheit in parentheses. If I’m comparing the temperatures, I should state the ratio to one decimal place, but only if I’m directly comparing two numbers. I want to avoid bullet lists and keep it concise—definitely under 80 words. Alright, let's get started on that call!"
+   },
+   "refusal": null
+  },
+  "raw_reasoning_details": [
+   {
+    "type": "reasoning.summary",
+    "summary": "**Preparing weather report**\n\nI need to call tools in parallel for Paris and Tokyo to get the temperatures. I’ll report them in Celsius, with Fahrenheit in parentheses. If I’m comparing the temperatures, I should state the ratio to one decimal place, but only if I’m directly comparing two numbers. I want to avoid bullet lists and keep it concise—definitely under 80 words. Alright, let's get started on that call!",
+    "format": "azure-openai-responses-v1",
+    "index": 0
+   },
+   {
+    "type": "reasoning.encrypted",
+    "data": "gAAAAABrD5Q-ugGI3hKbe5bx4m4QLPr9ZpGO7Yv6yv-hLqfB_zBN1A4UfMTo-4WTQhnqG8PTJO01EhhDFa-vc5b2uQpkLwXxy_JT7InhrmD0jWOxoW4CrqYTFbuh3lJ7-25tzoj0MFb-XSTT-IwfOWV4a11dD1QEBWtGhUYKDh_deNbyseSRGbpyAFaRn_UEspLCt2sQDKw2us6PzQuZO-iZTSTR9yJjeLuTCD9XY9MDNN996eJONP9NJqOQlv-zkF6g4jiAjAilXloUgx_x79sgkdp-JLx_sTr-04kVX2rdTs91hf0muAeeao8WJYbBGD0k8IztcO4rcGTJRQ-fqnY9DKFMM7v9R1201N2WJjsUqPvMo5nIIMCP_ukuaSqEa98S2g6on7VCHN07nPHiThA_1_L0NY8_3TEScCiY6YS-6XyIeR33Zj9nG59-019ZAzZ03Iq98KqndnK0YTp88-uFhitrpqcbosuora_5gUcCvjXRxv0U73KyKBpGCDCcjtw8rWWGGz7AgQazsW0wsJJjkDn94Saeg9BJzFQb0mbfihBtSK911cAvxcNekS8dQ4prps3zgbaPozymAtex7rlAx5msPd3p-c8y-bbgmUlCvcx5y9bjb-ylcP3dGbaDlXjx_D8IFC4TvPtul2iLgrArD7Zn0vHzXtPcfbJDkQMbv_bfwjDRwkVILeAnaXTYEZxmFmZncrkLxBQEwC-StFXFOFqAvBgoo8tbFdFexe7DFPt7wTJQzqmTIxSyS8mjpRheEkBBwh0FYqQLjPaouLEGEmPAtRNmESmbSxnfOeos27qyCBvn--qkvhh3l5MIcGlUKkO6hGh2O14-cdAxJHTGEb5Q9y60ACFcxO1zZgUS332WG6XzNvKPpUJh3CCm1g9b60zEAOFFSuFJ_VpTQdLRyX9yTKXO0s0-QOYsMAae-jjAk1oJDtLFGBOUJDCEkctLEJAh2tObYfGF3oM6Iht6b7mXD9MnTE6ntmI6d30-d_hFu-56YwuPy1KzSYRdGfp3VKaitJiHCZAWBhHKc-6bUtSruPf90Ud0fcL2Gjs63p-fKNv2c-7kzN4VexePSawJ0VbUi-h7B-HE1c9hs-dehP-0qWdHodbdx7VWd_A4x64vrC026WQheBx-v1eREKB7la_JHbc33haAa6RUXKWwI7Kb7Y4jpZfHrwzTSN0IfphHanywI6w3_2C-nNCViNvnxe5WYjG0FIoGLosyTwjnD3HRxxiRV3REINlfHVo4bme5raba6ta0x21zODr0CUXov5n8Hx-ErW90IgX3lAErfP7Y5veazz56yBF2HaSVYIROMHPamBsGPogt74tc56NCuEC1wiIo2p1PD5qBxOB9lsW4JC3Rghg3RvNTNbZs79ZtL0F89Q8AwLJNB16d6HC3QPLlknL4kwvPp6mF0nygEMrLKYnxNCgf_StmlZ-b5BfEV0mV1-hpDCOEqI5cYjrxy3Me4kVrHXA2im0n0vaXau8XucSS14FDwuaOXdRC9GMwKETAhiNI3eLxIO9yyrcSN5nLKTuPnLg_jFTuol8Z3QiCswT_UOlOCZvNXKjdItEsblTbtRdkrRnppTWYuLny9CwE9fR1FetIRQIUcqJrec6F8BO6a5f64iMbajOigVPy1zGLPL1SN61Hupql_xWVgaT4DRKQ3sqn2f5x58VpNphAo9ggWt4c_CJcAXS5dZNj6AO8HtZ9xcK1GHs_w2GNmBqFFBTgZIL9juokKnmdrtkey-H7lo_k2AU2IwA1diKn_Rdxe1R5ORoQvxVx1jewDDsuPIJyRFWYPLaSOAwk5uwsNV9wwXbjSB8ePE7-CDNPs_NQVSABeHxgwxKbXAUK6r6wCvz-XwLF4mWzzZxoiPbN57v27cE9HKV-f-Esg8y3O7bc0peXIzshIEHQIr-4A5ydUXKhJBwDAPJFUyg5jCXWR_6MZFu4dkPWtDbW1xHL6iIxSN2dcR43bOl8Q6uSh3fNgO135_UpHICgpKbKG3Ta1WXHYXmpez5C1mIPBk0bIKc_fGz0uS-mKsQjAXwYvSgGUB4ZlbLjjNwcYz0kkNSUz3d73BUQ2GCrTrT8nIvqh1fRc05H82-wdHwi64BSyj19GM4Vgj-_LEbnl2rrCDtvYCLLAQ==.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC01LjQtbmFuby0yMDI2MDMxN3xhenVyZSJ9",
+    "format": "azure-openai-responses-v1",
+    "id": "rs_0e7f3dee67b4500c016b0f943c328c81958b56a4aaf732729b",
+    "index": 1
+   }
+  ],
+  "sent_message": {
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "index": 0,
+     "function": {
+      "arguments": "{\"city\":\"Paris\"}",
+      "name": "get_weather"
+     },
+     "id": "call_Ffw77hA4efux4tGiJmExn970",
+     "type": "function"
+    },
+    {
+     "index": 1,
+     "function": {
+      "arguments": "{\"city\":\"Tokyo\"}",
+      "name": "get_weather"
+     },
+     "id": "call_8nD4TCKtXWfvwS9I5k8IEWRm",
+     "type": "function"
+    }
+   ],
+   "reasoning_details": [
+    {
+     "type": "reasoning.summary",
+     "summary": "**Preparing weather report**\n\nI need to call tools in parallel for Paris and Tokyo to get the temperatures. I’ll report them in Celsius, with Fahrenheit in parentheses. If I’m comparing the temperatures, I should state the ratio to one decimal place, but only if I’m directly comparing two numbers. I want to avoid bullet lists and keep it concise—definitely under 80 words. Alright, let's get started on that call!",
+     "format": "azure-openai-responses-v1",
+     "index": 0
+    },
+    {
+     "type": "reasoning.encrypted",
+     "data": "gAAAAABrD5Q-ugGI3hKbe5bx4m4QLPr9ZpGO7Yv6yv-hLqfB_zBN1A4UfMTo-4WTQhnqG8PTJO01EhhDFa-vc5b2uQpkLwXxy_JT7InhrmD0jWOxoW4CrqYTFbuh3lJ7-25tzoj0MFb-XSTT-IwfOWV4a11dD1QEBWtGhUYKDh_deNbyseSRGbpyAFaRn_UEspLCt2sQDKw2us6PzQuZO-iZTSTR9yJjeLuTCD9XY9MDNN996eJONP9NJqOQlv-zkF6g4jiAjAilXloUgx_x79sgkdp-JLx_sTr-04kVX2rdTs91hf0muAeeao8WJYbBGD0k8IztcO4rcGTJRQ-fqnY9DKFMM7v9R1201N2WJjsUqPvMo5nIIMCP_ukuaSqEa98S2g6on7VCHN07nPHiThA_1_L0NY8_3TEScCiY6YS-6XyIeR33Zj9nG59-019ZAzZ03Iq98KqndnK0YTp88-uFhitrpqcbosuora_5gUcCvjXRxv0U73KyKBpGCDCcjtw8rWWGGz7AgQazsW0wsJJjkDn94Saeg9BJzFQb0mbfihBtSK911cAvxcNekS8dQ4prps3zgbaPozymAtex7rlAx5msPd3p-c8y-bbgmUlCvcx5y9bjb-ylcP3dGbaDlXjx_D8IFC4TvPtul2iLgrArD7Zn0vHzXtPcfbJDkQMbv_bfwjDRwkVILeAnaXTYEZxmFmZncrkLxBQEwC-StFXFOFqAvBgoo8tbFdFexe7DFPt7wTJQzqmTIxSyS8mjpRheEkBBwh0FYqQLjPaouLEGEmPAtRNmESmbSxnfOeos27qyCBvn--qkvhh3l5MIcGlUKkO6hGh2O14-cdAxJHTGEb5Q9y60ACFcxO1zZgUS332WG6XzNvKPpUJh3CCm1g9b60zEAOFFSuFJ_VpTQdLRyX9yTKXO0s0-QOYsMAae-jjAk1oJDtLFGBOUJDCEkctLEJAh2tObYfGF3oM6Iht6b7mXD9MnTE6ntmI6d30-d_hFu-56YwuPy1KzSYRdGfp3VKaitJiHCZAWBhHKc-6bUtSruPf90Ud0fcL2Gjs63p-fKNv2c-7kzN4VexePSawJ0VbUi-h7B-HE1c9hs-dehP-0qWdHodbdx7VWd_A4x64vrC026WQheBx-v1eREKB7la_JHbc33haAa6RUXKWwI7Kb7Y4jpZfHrwzTSN0IfphHanywI6w3_2C-nNCViNvnxe5WYjG0FIoGLosyTwjnD3HRxxiRV3REINlfHVo4bme5raba6ta0x21zODr0CUXov5n8Hx-ErW90IgX3lAErfP7Y5veazz56yBF2HaSVYIROMHPamBsGPogt74tc56NCuEC1wiIo2p1PD5qBxOB9lsW4JC3Rghg3RvNTNbZs79ZtL0F89Q8AwLJNB16d6HC3QPLlknL4kwvPp6mF0nygEMrLKYnxNCgf_StmlZ-b5BfEV0mV1-hpDCOEqI5cYjrxy3Me4kVrHXA2im0n0vaXau8XucSS14FDwuaOXdRC9GMwKETAhiNI3eLxIO9yyrcSN5nLKTuPnLg_jFTuol8Z3QiCswT_UOlOCZvNXKjdItEsblTbtRdkrRnppTWYuLny9CwE9fR1FetIRQIUcqJrec6F8BO6a5f64iMbajOigVPy1zGLPL1SN61Hupql_xWVgaT4DRKQ3sqn2f5x58VpNphAo9ggWt4c_CJcAXS5dZNj6AO8HtZ9xcK1GHs_w2GNmBqFFBTgZIL9juokKnmdrtkey-H7lo_k2AU2IwA1diKn_Rdxe1R5ORoQvxVx1jewDDsuPIJyRFWYPLaSOAwk5uwsNV9wwXbjSB8ePE7-CDNPs_NQVSABeHxgwxKbXAUK6r6wCvz-XwLF4mWzzZxoiPbN57v27cE9HKV-f-Esg8y3O7bc0peXIzshIEHQIr-4A5ydUXKhJBwDAPJFUyg5jCXWR_6MZFu4dkPWtDbW1xHL6iIxSN2dcR43bOl8Q6uSh3fNgO135_UpHICgpKbKG3Ta1WXHYXmpez5C1mIPBk0bIKc_fGz0uS-mKsQjAXwYvSgGUB4ZlbLjjNwcYz0kkNSUz3d73BUQ2GCrTrT8nIvqh1fRc05H82-wdHwi64BSyj19GM4Vgj-_LEbnl2rrCDtvYCLLAQ==.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC01LjQtbmFuby0yMDI2MDMxN3xhenVyZSJ9",
+     "format": "azure-openai-responses-v1",
+     "id": "rs_0e7f3dee67b4500c016b0f943c328c81958b56a4aaf732729b",
+     "index": 1
+    }
+   ]
+  }
+ },
+ "together_kimi": {
+  "model": "together_ai/moonshotai/Kimi-K3",
+  "reply": {
+   "content": null,
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "function": {
+      "arguments": "{\"city\":\"Paris\"}",
+      "name": "get_weather"
+     },
+     "id": "get_weather_0",
+     "type": "function"
+    },
+    {
+     "function": {
+      "arguments": "{\"city\":\"Tokyo\"}",
+      "name": "get_weather"
+     },
+     "id": "get_weather_1",
+     "type": "function"
+    }
+   ],
+   "function_call": null,
+   "reasoning_content": "The user wants weather for Paris and Tokyo in parallel, then convert the warmer city's temp to Fahrenheit, and tell which is warmer and by how many degrees F.\n\nLet me call both weather lookups in parallel."
+  },
+  "raw_message": {
+   "role": "assistant",
+   "tool_calls": [
+    {
+     "id": "get_weather_0",
+     "type": "function",
+     "function": {
+      "name": "get_weather",
+      "arguments": "{\"city\":\"Paris\"}"
+     }
+    },
+    {
+     "id": "get_weather_1",
+     "type": "function",
+     "function": {
+      "name": "get_weather",
+      "arguments": "{\"city\":\"Tokyo\"}"
+     }
+    }
+   ],
+   "reasoning_content": "The user wants weather for Paris and Tokyo in parallel, then convert the warmer city's temp to Fahrenheit, and tell which is warmer and by how many degrees F.\n\nLet me call both weather lookups in parallel."
+  }
+ }
+}
