@@ -14,6 +14,7 @@
 
 import os
 import re
+import shlex
 import time
 import uuid
 from dataclasses import dataclass, replace
@@ -143,7 +144,9 @@ def _create_job_script(job: JobConfig) -> str:
     last_run_sbatch = _last_sbatch_line(run_lines) + 1
     last_setup_sbatch = _last_sbatch_line(setup_lines) + 1
     # Inject environment variables into the script after SBATCH instructions.
-    env_lines = [f"export {key}={value}" for key, value in job.envs.items()]
+    env_lines = [
+        f"export {key}={shlex.quote(str(value))}" for key, value in job.envs.items()
+    ]
     # Pad the environment variables with newlines.
     env_lines = [""] + env_lines + [""] if env_lines else []
     # Generate the job script.
