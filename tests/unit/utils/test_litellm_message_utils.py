@@ -195,71 +195,21 @@ def _assistant_dicts(message_dicts: list[dict[str, Any]]) -> list[dict[str, Any]
     return [m for m in message_dicts if m["role"] == "assistant"]
 
 
-def _replayed(case: str) -> list[dict[str, Any]]:
-    """Per reply, the keys beyond the chat fields that a request sends back, with
-    each tool call's under ``tool_calls``."""
-    replies = _replies(case)
-    calls = [
-        [{"index": call["index"]} for call in reply["tool_calls"] or []]
-        for reply in replies
-    ]
-    if case.startswith("anthropic"):
-        return [
-            {
-                "thinking_blocks": reply["thinking_blocks"],
-                "tool_calls": [
-                    {**call, "caller": tool_call["caller"]}
-                    for call, tool_call in zip(reply_calls, reply["tool_calls"])
-                ],
-            }
-            for reply, reply_calls in zip(replies, calls)
-        ]
-    if case == "openai_responses":
-        return [
-            {
-                **{
-                    key: reply[key]
-                    for key in ("reasoning_items", "provider_specific_fields")
-                },
-                "tool_calls": reply_calls,
-            }
-            for reply, reply_calls in zip(replies, calls)
-        ]
-    if case.startswith("gemini"):
-        # The call turn's signature goes back from the call's id.
-        call_reply, answer_reply = replies
-        assert call_reply["provider_specific_fields"]["thought_signatures"] == [
-            call_reply["tool_calls"][0]["id"].split("__thought__")[1]
-        ]
-        signatures = answer_reply["provider_specific_fields"]["thought_signatures"]
-        return [
-            {"tool_calls": calls[0]},
-            {"provider_specific_fields": {"thought_signatures": signatures}},
-        ]
-    assert case.startswith("openrouter")
-    return [
-        {
-            "provider_specific_fields": reply["provider_specific_fields"],
-            "tool_calls": reply_calls,
-        }
-        for reply, reply_calls in zip(replies, calls)
-    ]
+def _copy_of(name: str) -> dict[str, str]:
+    """Returns the dict a slim payload stores in place of a value it copies."""
+    return {"$copy_of": name}
 
 
-def _stored(case: str) -> list[dict[str, Any]]:
-    """Per reply, the payload data without its hash."""
-    stored = copy.deepcopy(_replayed(case))
-    if case == "anthropic_summarized_thinking":
-        # The thinking text is the message's reasoning_content.
-        (block,) = stored[0]["thinking_blocks"]
-        assert block["thinking"] == _replies(case)[0]["reasoning_content"]
-        del block["thinking"]
-    if case.startswith("openrouter"):
-        # The reasoning text is the message's reasoning_content.
-        fields = stored[0]["provider_specific_fields"]
-        assert fields["reasoning"] == _replies(case)[0]["reasoning_content"]
-        fields["reasoning"] = None
-    return stored
+def _strings(value: Any) -> Iterator[str]:
+    """Yields every string nested in a JSON value."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _strings(item)
 
 
 def _data_without_hash(message: Message) -> dict[str, Any]:
@@ -268,8 +218,10 @@ def _data_without_hash(message: Message) -> dict[str, Any]:
         return {}
     data = copy.deepcopy(message.provider_payload.data)
     assert isinstance(data, dict)
-    message_hash = data.pop("message_hash")
-    assert isinstance(message_hash, str) and _HASH_PATTERN.fullmatch(message_hash)
+    message_hash = data.pop("message_hash", None)
+    assert message_hash is None or (
+        isinstance(message_hash, str) and _HASH_PATTERN.fullmatch(message_hash)
+    )
     return data
 
 
@@ -297,19 +249,66 @@ def test_reply_keeps_chat_fields_exactly(case):
         ]
 
 
-@pytest.mark.parametrize("case", _PROVIDER_CASES)
-def test_reply_stores_only_what_the_chat_fields_do_not_hold(case):
+@pytest.mark.parametrize("case", [*_PROVIDER_CASES, "together_kimi"])
+def test_reply_stores_every_key_but_what_the_message_holds(case):
     model = _FIXTURES[case]["model"]
-    messages = [
-        litellm_reply_to_message(reply, model=model) for reply in _replies(case)
-    ]
+    for reply in _replies(case):
+        message = litellm_reply_to_message(reply, model=model)
+        assert message.provider_payload is not None
+        assert message.provider_payload.model == model
+        data = _data_without_hash(message)
 
-    payloads = [m.provider_payload for m in messages]
+        call_extras = [
+            set(call) - {"id", "type", "function"} for call in reply["tool_calls"] or []
+        ]
+        assert set(data) == set(reply) - {
+            "role",
+            "content",
+            "reasoning_content",
+            # Calls with nothing beyond their chat fields are not stored.
+            *(() if any(call_extras) else ("tool_calls",)),
+        }
+        if any(call_extras):
+            assert [set(call) for call in data["tool_calls"]] == call_extras
+        # Neither the reasoning nor a signature a call id carries is stored twice.
+        signatures = {
+            call["id"].partition("__thought__")[2] for call in reply["tool_calls"] or []
+        } - {""}
+        repeated = {reply.get("reasoning_content"), *signatures} - {None, ""}
+        assert not repeated & set(_strings(data))
 
-    # A reply with nothing left to store has no payload.
-    assert [p is None for p in payloads] == [not s for s in _stored(case)]
-    assert all(p.model == model for p in payloads if p)
-    assert [_data_without_hash(m) for m in messages] == _stored(case)
+
+def test_reply_stores_claude_thinking_once():
+    reply = _FIXTURES["anthropic_summarized_thinking"]["reply"]
+
+    message = litellm_reply_to_message(reply, model="anthropic/claude-opus-5-5")
+
+    (block,) = reply["thinking_blocks"]
+    assert _data_without_hash(message) == {
+        "function_call": None,
+        "thinking_blocks": [
+            {**block, "thinking": _copy_of("reasoning_content")},
+        ],
+        "provider_specific_fields": {
+            "citations": None,
+            "thinking_blocks": _copy_of("thinking_blocks"),
+        },
+        "tool_calls": [
+            {"index": call["index"], "caller": call["caller"]}
+            for call in reply["tool_calls"]
+        ],
+    }
+
+
+@pytest.mark.parametrize("case", [*_PROVIDER_CASES, "together_kimi"])
+def test_reply_slim_payload_is_smaller(case):
+    model = _FIXTURES[case]["model"]
+    for reply in _replies(case):
+        slim = litellm_reply_to_message(reply, model=model).provider_payload
+        full = litellm_reply_to_message(reply, model=model, slim=False).provider_payload
+        assert slim is not None and full is not None
+
+        assert len(json.dumps(slim.data)) < len(json.dumps(full.data))
 
 
 def test_reply_keeps_gemini_signatures_byte_exact():
@@ -329,16 +328,12 @@ def test_reply_keeps_gemini_signatures_byte_exact():
     )
 
 
-def test_reply_without_extra_keys_has_no_payload():
-    message = litellm_reply_to_message(
-        _FIXTURES["together_kimi"]["reply"], model=_FIXTURES["together_kimi"]["model"]
-    )
+def test_reply_with_only_chat_keys_has_no_payload():
+    reply = {"role": "assistant", "content": "Paris.", "reasoning_content": "Hmm."}
+
+    message = litellm_reply_to_message(reply, model="together_ai/moonshotai/Kimi-K3")
 
     assert message.provider_payload is None
-    assert (
-        message.reasoning_content
-        == _FIXTURES["together_kimi"]["raw_message"]["reasoning_content"]
-    )
 
 
 @pytest.mark.parametrize(
@@ -350,19 +345,25 @@ def test_reply_without_extra_keys_has_no_payload():
         {"reasoning": None, "refusal": None},
     ],
 )
-def test_reply_with_only_empty_extra_keys_has_no_payload(provider_specific_fields):
+def test_reply_keeps_null_keys_without_a_hash(provider_specific_fields):
+    """Nothing in the payload is a copy, so a request needs no rebuild."""
     reply = {
         "role": "assistant",
         "content": "Paris.",
+        "function_call": None,
         "provider_specific_fields": provider_specific_fields,
     }
 
     message = litellm_reply_to_message(reply, model="anthropic/claude-opus-5-5")
 
-    assert message.provider_payload is None
+    assert message.provider_payload is not None
+    assert message.provider_payload.data == {
+        "function_call": None,
+        "provider_specific_fields": provider_specific_fields,
+    }
 
 
-def test_reply_stores_a_repeated_reasoning_as_null():
+def test_reply_stores_a_repeated_reasoning_as_a_copy():
     reply = {
         "role": "assistant",
         "content": "Paris.",
@@ -372,8 +373,10 @@ def test_reply_stores_a_repeated_reasoning_as_null():
 
     message = litellm_reply_to_message(reply, model="hosted_vllm/qwen3")
 
+    assert message.provider_payload is not None
+    assert "message_hash" in message.provider_payload.data  # type: ignore[operator]
     assert _data_without_hash(message) == {
-        "provider_specific_fields": {"reasoning": None}
+        "provider_specific_fields": {"reasoning": _copy_of("reasoning_content")}
     }
 
 
@@ -422,13 +425,13 @@ def test_reply_with_several_reasoning_texts_stores_each():
     }
 
 
-def test_reply_with_one_reasoning_text_beside_other_blocks_drops_only_that_text():
+def test_reply_with_one_reasoning_text_beside_other_blocks_copies_only_that_text():
     message = litellm_reply_to_message(
         _SYNTHETIC_ANTHROPIC_ONE_TEXT, model="anthropic/claude-opus-5-5"
     )
 
     blocks = copy.deepcopy(_SYNTHETIC_ANTHROPIC_ONE_TEXT["thinking_blocks"])
-    del blocks[0]["thinking"]
+    blocks[0]["thinking"] = _copy_of("reasoning_content")
     assert _data_without_hash(message) == {"thinking_blocks": blocks}
 
 
@@ -442,27 +445,35 @@ def test_reply_with_reasoning_text_unlike_reasoning_content_keeps_it():
     }
 
 
-def test_reply_with_one_openai_summary_part_drops_its_text():
+def test_reply_with_one_openai_summary_part_copies_its_text():
     message = litellm_reply_to_message(_SYNTHETIC_OPENAI, model="openai/gpt-5.5")
 
     items = copy.deepcopy(_SYNTHETIC_OPENAI["reasoning_items"])
-    del items[0]["summary"][0]["text"]
+    items[0]["summary"][0]["text"] = _copy_of("reasoning_content")
     assert _data_without_hash(message) == {"reasoning_items": items}
 
 
-def test_reply_with_a_gemini_text_signature_keeps_every_signature():
-    """One of the signatures is not a call's; LiteLLM picks the text part's from
-    the list, so the list stays whole."""
+def test_reply_stores_a_signature_its_call_id_carries_as_a_copy():
+    """The text part's signature is no call's, so it is stored as returned."""
     message = litellm_reply_to_message(
         _SYNTHETIC_GEMINI, model="gemini/gemini-4-hydrogen"
     )
 
+    call_signature = _copy_of("tool_calls.0.signature")
     assert _data_without_hash(message) == {
-        "provider_specific_fields": _SYNTHETIC_GEMINI["provider_specific_fields"]
+        "thinking_blocks": [
+            {"type": "thinking", "thinking": _copy_of("reasoning_content")}
+        ],
+        "provider_specific_fields": {
+            "thought_signatures": [call_signature, "dGV4dA=="]
+        },
+        "tool_calls": [
+            {"provider_specific_fields": {"thought_signature": call_signature}}
+        ],
     }
 
 
-def test_reply_hash_changes_with_content_tool_call_ids_and_reasoning():
+def test_reply_hash_changes_with_tool_call_ids_and_reasoning_only():
     reply = _FIXTURES["anthropic_summarized_thinking"]["reply"]
     model = "anthropic/claude-opus-5-5"
     renamed_calls = [
@@ -471,19 +482,17 @@ def test_reply_hash_changes_with_content_tool_call_ids_and_reasoning():
     ]
     variants = [
         reply,
-        {**reply, "content": "Other text."},
         {**reply, "tool_calls": renamed_calls},
         {**reply, "reasoning_content": "Other reasoning."},
     ]
 
-    hashes = [
-        litellm_reply_to_message(variant, model=model).provider_payload.data[  # type: ignore[union-attr,index,call-overload]
-            "message_hash"
-        ]
-        for variant in variants
-    ]
+    def message_hash(variant: dict[str, Any]) -> str:
+        data = litellm_reply_to_message(variant, model=model).provider_payload.data  # type: ignore[union-attr]
+        return data["message_hash"]  # type: ignore[index,call-overload,return-value]
 
-    assert len(set(hashes)) == len(variants)
+    assert len({message_hash(variant) for variant in variants}) == len(variants)
+    # The content is not read back from the payload, so editing it keeps the hash.
+    assert message_hash({**reply, "content": "Other text."}) == message_hash(reply)
 
 
 # Message to request.
@@ -528,45 +537,20 @@ def test_request_for_messages_without_payload_is_unchanged():
     )
 
 
-@pytest.mark.parametrize("case", _PROVIDER_CASES)
-def test_request_to_the_same_provider_sends_back_what_litellm_reads(case):
-    """The chat fields, plus every key LiteLLM reads back, rebuilt exactly (with
-    the same key order) from the message and its payload."""
+@pytest.mark.parametrize("reasoning_key", [None, "reasoning_content"])
+@pytest.mark.parametrize("case", [*_PROVIDER_CASES, "together_kimi"])
+def test_request_for_a_slim_payload_is_the_one_for_a_full_payload(case, reasoning_key):
+    """A slim payload is rebuilt into the reply exactly, key order included."""
     model = _FIXTURES[case]["model"]
 
-    sent = _assistant_dicts(
+    slim, full = (
         conversation_to_litellm_messages(
-            _conversation(case), model=model, reasoning_key="reasoning_content"
+            _conversation(case, slim=slim), model=model, reasoning_key=reasoning_key
         )
+        for slim in (True, False)
     )
 
-    expected = []
-    replayed_keys = []
-    for reply, replayed in zip(_replies(case), _replayed(case), strict=True):
-        replayed = dict(replayed)
-        call_extras = replayed.pop("tool_calls", None)
-        message = {
-            "role": "assistant",
-            "content": reply["content"] or (None if reply["tool_calls"] else ""),
-        }
-        if reply["tool_calls"]:
-            message["tool_calls"] = [
-                {**{key: call[key] for key in ("id", "type", "function")}, **extras}
-                for call, extras in zip(reply["tool_calls"], call_extras, strict=True)
-            ]
-        if reply.get("reasoning_content"):
-            message["reasoning_content"] = reply["reasoning_content"]
-        expected.append({**message, **replayed})
-        replayed_keys.append(list(replayed))
-    assert sent == expected
-    assert json.dumps(
-        [{key: m[key] for key in keys} for m, keys in zip(sent, replayed_keys)]
-    ) == json.dumps(
-        [
-            {key: value for key, value in replayed.items() if key != "tool_calls"}
-            for replayed in _replayed(case)
-        ]
-    )
+    assert json.dumps(slim) == json.dumps(full)
 
 
 @pytest.mark.parametrize(
@@ -611,7 +595,9 @@ def test_request_to_the_same_provider_does_not_share_the_stored_payload():
     sent[1]["thinking_blocks"][0].clear()
 
     assert payload.data == stored
-    assert "thinking" not in payload.data["thinking_blocks"][0]  # type: ignore[index,call-overload]
+    assert payload.data["thinking_blocks"][0]["thinking"] == _copy_of(  # type: ignore[index,call-overload]
+        "reasoning_content"
+    )
 
 
 def _chat_fields_with_reasoning(conversation: Conversation) -> list[dict[str, Any]]:
@@ -708,18 +694,6 @@ def _edited(case: str, update: dict[str, Any]) -> tuple[Conversation, Message]:
 @pytest.mark.parametrize(
     "edit",
     [
-        {"content": "Edited text."},
-        # The same text as a content item list is still a change of the message.
-        {
-            "content": [
-                ContentItem(
-                    type=Type.TEXT,
-                    content=_FIXTURES["anthropic_summarized_thinking"]["reply"][
-                        "content"
-                    ],
-                )
-            ]
-        },
         {"tool_calls": None, "content": "Tool call limit reached."},
         # Anthropic would reject the signed block with this text.
         {"reasoning_content": "Edited reasoning."},
@@ -727,6 +701,8 @@ def _edited(case: str, update: dict[str, Any]) -> tuple[Conversation, Message]:
     ],
 )
 def test_request_for_an_edited_message_sends_chat_fields_only(edit):
+    """The payload is not rebuilt from tool calls or reasoning it was not stored
+    with."""
     edited, edited_message = _edited("anthropic_summarized_thinking", edit)
 
     sent = conversation_to_litellm_messages(edited, model="anthropic/claude-opus-5-5")
@@ -737,6 +713,42 @@ def test_request_for_an_edited_message_sends_chat_fields_only(edit):
             [edited_message], group_adjacent_same_role_turns=False
         )[0]
     )
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {"content": "Edited text."},
+        {
+            "content": [
+                ContentItem(
+                    type=Type.TEXT,
+                    content=_FIXTURES["anthropic_summarized_thinking"]["reply"][
+                        "content"
+                    ],
+                )
+            ]
+        },
+    ],
+)
+def test_request_for_a_message_with_edited_content_sends_it_as_full_would(edit):
+    """The content is not part of the rebuild, so the edit goes out with the
+    payload, as with a full payload."""
+    reply = _FIXTURES["anthropic_summarized_thinking"]["reply"]
+    full = litellm_reply_to_message(
+        reply, model="anthropic/claude-opus-5-5", slim=False
+    ).model_copy(update=edit)
+    slim = litellm_reply_to_message(
+        reply, model="anthropic/claude-opus-5-5"
+    ).model_copy(update=edit)
+
+    sent_slim, sent_full = (
+        conversation_to_litellm_messages([m], model="anthropic/claude-opus-5-5")
+        for m in (slim, full)
+    )
+
+    assert sent_slim == sent_full
+    assert sent_slim[0]["thinking_blocks"] == reply["thinking_blocks"]
 
 
 @pytest.mark.parametrize("case", ["anthropic_summarized_thinking", "gemini_3"])

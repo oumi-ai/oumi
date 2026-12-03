@@ -24,42 +24,36 @@ With ``slim=False``, ``data`` is the reply itself, every key as LiteLLM returned
 it. Nothing in it is interpreted: signed thinking, encrypted reasoning and
 signatures ride along, and LiteLLM turns them back into the provider's request.
 
-With ``slim=True``, the default, ``data`` holds only what the message's chat fields
-do not already hold, in the shape of a LiteLLM message, plus a hash::
+With ``slim=True``, the default, ``data`` is the same reply without the values the
+message already holds, so that nothing is stored twice:
+
+- the chat fields: ``role``, ``content``, ``reasoning_content`` and each tool
+  call's ``id``, ``type`` and ``function``. A request takes these from the
+  ``Message`` in either layout.
+- any string equal to the message's ``reasoning_content`` or to a signature that
+  a tool call id carries, such as an Anthropic thinking block's text, OpenRouter's
+  ``reasoning`` or a Gemini ``thought_signature``. It is stored as
+  ``{"$copy_of": "reasoning_content"}`` or ``{"$copy_of": "tool_calls.<i>.signature"}``.
+- a ``provider_specific_fields`` value equal to the reply's key of the same name,
+  such as Anthropic's ``thinking_blocks``, stored as ``{"$copy_of": "<key>"}``.
+
+Everything else is kept as returned, ``null`` values included::
 
     {"message_hash": "<16 hex digits>",
-     "thinking_blocks": [...], "reasoning_items": [...],
-     "provider_specific_fields": {...},
-     "tool_calls": [{"index": 0, "provider_specific_fields": {...}}, {}]}
+     "function_call": None,
+     "thinking_blocks": [{"type": "thinking",
+                          "thinking": {"$copy_of": "reasoning_content"},
+                          "signature": "..."}],
+     "provider_specific_fields": {"citations": None,
+                                  "thinking_blocks": {"$copy_of": "thinking_blocks"}},
+     "tool_calls": [{"index": 0, "caller": {"type": "direct"}}]}
 
-Every non-empty key of the reply is stored except the chat fields and these, which
-the message holds or LiteLLM never sends back:
-
-- A reasoning text (an Anthropic thinking block's ``thinking``, an OpenAI summary
-  part's ``text``) that equals the non-empty ``reasoning_content``. A request puts
-  ``reasoning_content`` back in its place. LiteLLM joins a reply's reasoning texts
-  into ``reasoning_content``, so when a reply has several non-empty ones, none
-  equals it and each is stored.
-- Unsigned thinking blocks (Gemini's thought summaries, also in
-  ``reasoning_content``): LiteLLM sends a Gemini thought from ``reasoning_content``
-  and drops unsigned blocks for Anthropic.
-- ``provider_specific_fields`` keys that are empty or repeat a top-level key of the
-  reply (Anthropic's ``thinking_blocks``). A key whose value is the reply's
-  ``reasoning_content`` (OpenRouter's and vLLM's ``reasoning``) is stored as
-  ``null``, and a request puts ``reasoning_content`` back.
-- A function call's ``thought_signature`` when its id carries the same signature,
-  and Gemini's ``thought_signatures`` when each one is a function call's: LiteLLM
-  reads a call's signature from its id.
-
-A reply with nothing left to store, such as a Claude text reply without thinking,
-gets no payload. Slim and full payloads make LiteLLM send a provider the same
-request.
-
-``message_hash`` hashes the message's ``content``, tool call ids and
-``reasoning_content`` as returned. A request rebuilds a slim payload only while
-the message still has that hash; an edited message is sent with its chat fields
-only, as a rebuilt thinking block with edited text would fail Anthropic's
-signature check.
+A request rebuilds the reply exactly, so slim and full payloads make LiteLLM send a
+provider the same request. ``message_hash`` hashes what the rebuild reads from the
+message: its tool call ids and ``reasoning_content``. A slim payload with neither a
+copy nor tool calls gets no hash, as it needs no rebuild. When the message no
+longer has its hash, it is sent with its chat fields only: a thinking block rebuilt
+with edited text would fail Anthropic's signature check.
 
 Tool call ids are stored and sent exactly as LiteLLM returned them. Gemini's carry
 a signature, as ``<id>__thought__<signature>``; for any other provider, LiteLLM cuts
@@ -90,26 +84,20 @@ from oumi.utils.conversation_utils import create_list_of_message_json_dicts
 _CHAT_KEYS = ("role", "content", "tool_calls", "reasoning_content")
 # Keys of a LiteLLM tool call that the ``Message``'s tool call holds.
 _TOOL_CALL_CHAT_KEYS = ("id", "type", "function")
-# Key of a LiteLLM message holding Anthropic and Gemini thinking blocks.
-_THINKING_BLOCKS = "thinking_blocks"
-# Key of a LiteLLM message holding OpenAI Responses reasoning items.
-_REASONING_ITEMS = "reasoning_items"
 # Key of a LiteLLM message holding provider-only extras, such as Gemini signatures.
 _PROVIDER_SPECIFIC_FIELDS = "provider_specific_fields"
 # Key of a LiteLLM message holding its tool calls.
 _TOOL_CALLS = "tool_calls"
-# Slim payload key holding the hash of the message the payload was returned with.
+# Slim payload key holding the hash of what a rebuild reads from the message.
 _MESSAGE_HASH = "message_hash"
 # 64 bits: enough to tell an edited message from the one the payload came with.
 _MESSAGE_HASH_LENGTH = 16
-# Values LiteLLM returns for a key the provider sent nothing for.
-_EMPTY_VALUES = (None, "", [], {})
+# Key of the dict that stands in a slim payload for a value stored elsewhere.
+_COPY_OF = "$copy_of"
+# Name of the copied value that is the message's reasoning_content.
+_REASONING_CONTENT = "reasoning_content"
 # LiteLLM's separator between a Gemini tool call id and the call's signature.
 _THOUGHT_SEPARATOR = "__thought__"
-# Key of a Gemini tool call's signature in its provider_specific_fields.
-_THOUGHT_SIGNATURE = "thought_signature"
-# Key of a Gemini reply's part signatures in provider_specific_fields.
-_THOUGHT_SIGNATURES = "thought_signatures"
 
 
 def litellm_reply_to_message(
@@ -130,8 +118,8 @@ def litellm_reply_to_message(
             ``model_dump()``.
         model: The LiteLLM model string the request was sent to, with its provider
             prefix, e.g. ``"anthropic/claude-opus-5-5"``.
-        slim: Store only what the message's ``content``, ``tool_calls`` and
-            ``reasoning_content`` do not hold. False stores the reply as returned.
+        slim: Store the reply without the values the message already holds.
+            False stores the reply as returned.
 
     Returns:
         The assistant message.
@@ -159,11 +147,10 @@ def litellm_reply_to_message(
     reasoning_content = fields.get("reasoning_content")
     data = fields
     if slim:
-        data = _extras_not_in_chat_fields(fields, reasoning_content)
-        if data:
-            message_hash = _message_hash(
-                content, [tool_call.id for tool_call in tool_calls], reasoning_content
-            )
+        tool_call_ids = [tool_call.id for tool_call in tool_calls]
+        data = _slim_reply(fields, _copy_sources(tool_call_ids, reasoning_content))
+        if _TOOL_CALLS in data or _has_copy(data):
+            message_hash = _message_hash(tool_call_ids, reasoning_content)
             data = {_MESSAGE_HASH: message_hash, **data}
     return Message(
         role=Role.ASSISTANT,
@@ -189,7 +176,8 @@ def conversation_to_litellm_messages(
       provider. The chat fields still come from the message, so an edit to it is
       sent; a tool call keeps the stored call's other keys while its id is
       unchanged. A slim payload is rebuilt into the reply first, and only while
-      the message was not edited since; see the module docstring.
+      the message's tool call ids and reasoning were not edited since; see the
+      module docstring.
     - its ``reasoning_content`` under ``reasoning_key``, whichever provider wrote
       it: like every field outside ``provider_payload``, it may be sent to any
       model.
@@ -279,29 +267,10 @@ def _followed_by(
     }
 
 
-def _message_hash(
-    content: str | None, tool_call_ids: list[str], reasoning_content: str | None
-) -> str:
-    """Hashes the parts of a message that its slim payload depends on."""
-    encoded = json.dumps([content, tool_call_ids, reasoning_content])
+def _message_hash(tool_call_ids: list[str], reasoning_content: str | None) -> str:
+    """Hashes the parts of a message that a slim payload is rebuilt from."""
+    encoded = json.dumps([tool_call_ids, reasoning_content])
     return hashlib.sha256(encoded.encode()).hexdigest()[:_MESSAGE_HASH_LENGTH]
-
-
-def _hash_of(message: Message) -> str | None:
-    """Returns the message hash, or None if its content was rewritten as items."""
-    if not isinstance(message.content, str | None):
-        # Content items: the message was rewritten after the reply.
-        return None
-    return _message_hash(
-        message.content,
-        [tool_call.id for tool_call in message.tool_calls or []],
-        message.reasoning_content,
-    )
-
-
-def _non_empty(fields: Mapping[str, Any]) -> dict[str, Any]:
-    """Returns the fields whose value is not empty."""
-    return {key: value for key, value in fields.items() if value not in _EMPTY_VALUES}
 
 
 def _id_signature(tool_call_id: str) -> str | None:
@@ -310,101 +279,120 @@ def _id_signature(tool_call_id: str) -> str | None:
     return signature if separator else None
 
 
-def _reasoning_texts(extras: Mapping[str, Any]) -> list[tuple[dict[str, Any], str]]:
-    """The dicts in the extras that hold a reasoning text, with the text's key."""
-    return [
-        *(
-            (block, "thinking")
-            for block in extras.get(_THINKING_BLOCKS) or []
-            if block.get("type") == "thinking"
-        ),
-        *(
-            (part, "text")
-            for item in extras.get(_REASONING_ITEMS) or []
-            for part in item.get("summary") or []
-        ),
-    ]
+def _copy_sources(
+    tool_call_ids: Sequence[str], reasoning_content: str | None
+) -> dict[str, str]:
+    """Returns the message's values that a slim payload stores as copies, by name."""
+    sources = {}
+    if reasoning_content:
+        sources[_REASONING_CONTENT] = reasoning_content
+    for index, tool_call_id in enumerate(tool_call_ids):
+        signature = _id_signature(tool_call_id)
+        if signature:
+            sources[f"{_TOOL_CALLS}.{index}.signature"] = signature
+    return sources
 
 
-def _extras_not_in_chat_fields(
-    fields: Mapping[str, Any], reasoning_content: str | None
+def _copy_of(name: str) -> dict[str, str]:
+    """Returns the dict that stands in a slim payload for the value named ``name``."""
+    return {_COPY_OF: name}
+
+
+def _copied_name(value: Any) -> str | None:
+    """Returns the name of the value that ``value`` stands in for, if it is a copy."""
+    if isinstance(value, dict) and list(value) == [_COPY_OF]:
+        return value[_COPY_OF]
+    return None
+
+
+def _has_copy(value: Any) -> bool:
+    """Whether ``value`` or anything nested in it is a copy."""
+    if _copied_name(value) is not None:
+        return True
+    if isinstance(value, dict):
+        return any(_has_copy(item) for item in value.values())
+    if isinstance(value, list):
+        return any(_has_copy(item) for item in value)
+    return False
+
+
+def _with_copies(value: Any, sources: Mapping[str, str]) -> Any:
+    """Returns ``value`` with each string equal to a source replaced by its copy."""
+    if _copied_name(value) is not None:
+        return value
+    if isinstance(value, str):
+        for name, source in sources.items():
+            if value == source:
+                return _copy_of(name)
+        return value
+    if isinstance(value, dict):
+        return {key: _with_copies(item, sources) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_with_copies(item, sources) for item in value]
+    return value
+
+
+def _with_sources(value: Any, sources: Mapping[str, str]) -> Any:
+    """Returns ``value`` with each copy of a source replaced by the source."""
+    name = _copied_name(value)
+    if name is not None and name in sources:
+        return sources[name]
+    if isinstance(value, dict):
+        return {key: _with_sources(item, sources) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_with_sources(item, sources) for item in value]
+    return value
+
+
+def _slim_reply(
+    fields: Mapping[str, Any], sources: Mapping[str, str]
 ) -> dict[str, Any]:
-    """Returns the keys of a reply that its chat fields do not already carry."""
-    extras = _non_empty(
+    """Returns the reply without the values the message holds; see the module."""
+    slim = {key: value for key, value in fields.items() if key not in _CHAT_KEYS}
+    provider_fields = slim.get(_PROVIDER_SPECIFIC_FIELDS)
+    if isinstance(provider_fields, dict):
+        slim[_PROVIDER_SPECIFIC_FIELDS] = {
+            key: _copy_of(key)
+            if key in slim and key != _PROVIDER_SPECIFIC_FIELDS and value == slim[key]
+            else value
+            for key, value in provider_fields.items()
+        }
+    tool_call_extras = [
         {
             key: value
-            for key, value in copy.deepcopy(dict(fields)).items()
-            if key not in _CHAT_KEYS
+            for key, value in tool_call.items()
+            if key not in _TOOL_CALL_CHAT_KEYS
         }
-    )
-    extras[_THINKING_BLOCKS] = [
-        block
-        for block in extras.get(_THINKING_BLOCKS) or []
-        if block.get("type") != "thinking" or block.get("signature")
+        for tool_call in fields.get(_TOOL_CALLS) or []
     ]
-    for holder, key in _reasoning_texts(extras):
-        # Only text right after ``type``, so that a request rebuilds the same dict.
-        if (
-            reasoning_content
-            and holder.get(key) == reasoning_content
-            and list(holder)[:2] == ["type", key]
-        ):
-            del holder[key]
-
-    tool_call_extras = []
-    id_signatures = set()
-    for tool_call in fields.get(_TOOL_CALLS) or []:
-        call_extras = _non_empty(
-            {
-                key: value
-                for key, value in tool_call.items()
-                if key not in _TOOL_CALL_CHAT_KEYS
-            }
-        )
-        call_fields = _non_empty(call_extras.get(_PROVIDER_SPECIFIC_FIELDS) or {})
-        id_signature = _id_signature(tool_call["id"])
-        if id_signature is not None:
-            id_signatures.add(id_signature)
-            if call_fields.get(_THOUGHT_SIGNATURE) == id_signature:
-                del call_fields[_THOUGHT_SIGNATURE]
-        call_extras[_PROVIDER_SPECIFIC_FIELDS] = call_fields
-        tool_call_extras.append(_non_empty(call_extras))
-
-    provider_fields = {
-        key: None if value == reasoning_content else value
-        for key, value in _non_empty(
-            extras.get(_PROVIDER_SPECIFIC_FIELDS) or {}
-        ).items()
-        if fields.get(key) in _EMPTY_VALUES
-    }
-    signatures = provider_fields.get(_THOUGHT_SIGNATURES)
-    if isinstance(signatures, list) and set(signatures) <= id_signatures:
-        del provider_fields[_THOUGHT_SIGNATURES]
-    extras[_PROVIDER_SPECIFIC_FIELDS] = provider_fields
-    extras[_TOOL_CALLS] = tool_call_extras if any(tool_call_extras) else None
-    return _non_empty(extras)
+    if any(tool_call_extras):
+        slim[_TOOL_CALLS] = tool_call_extras
+    return _with_copies(slim, sources)
 
 
 def _rebuilt_reply(data: dict[str, Any], message: Message) -> dict[str, Any] | None:
-    """Rebuilds the reply a slim payload was stored from; None if since edited."""
-    if data.pop(_MESSAGE_HASH) != _hash_of(message):
+    """Rebuilds the reply a slim payload was stored from; None if since edited.
+
+    The rebuilt reply lacks the chat fields other than the tool call ids, which a
+    request takes from the message.
+    """
+    tool_call_ids = [tool_call.id for tool_call in message.tool_calls or []]
+    if data.pop(_MESSAGE_HASH) != _message_hash(
+        tool_call_ids, message.reasoning_content
+    ):
         return None
-    for holder, key in _reasoning_texts(data):
-        if key not in holder:
-            rest = dict(holder)
-            holder.clear()
-            holder.update(
-                {"type": rest.pop("type"), key: message.reasoning_content, **rest}
-            )
-    provider_fields = data.get(_PROVIDER_SPECIFIC_FIELDS) or {}
-    for key, value in provider_fields.items():
-        if value is None:
-            provider_fields[key] = message.reasoning_content
-    if _TOOL_CALLS in data:
-        data[_TOOL_CALLS] = [
-            {"id": tool_call.id, **extras}
-            for tool_call, extras in zip(
-                message.tool_calls or [], data[_TOOL_CALLS], strict=True
+    reply = _with_sources(data, _copy_sources(tool_call_ids, message.reasoning_content))
+    provider_fields = reply.get(_PROVIDER_SPECIFIC_FIELDS)
+    if isinstance(provider_fields, dict):
+        for key, value in provider_fields.items():
+            name = _copied_name(value)
+            if name is not None:
+                provider_fields[key] = copy.deepcopy(reply[name])
+    if _TOOL_CALLS in reply:
+        reply[_TOOL_CALLS] = [
+            {"id": tool_call_id, **extras}
+            for tool_call_id, extras in zip(
+                tool_call_ids, reply[_TOOL_CALLS], strict=True
             )
         ]
-    return data
+    return reply
