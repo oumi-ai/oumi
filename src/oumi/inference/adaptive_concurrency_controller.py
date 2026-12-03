@@ -97,7 +97,12 @@ class AdaptiveConcurrencyController:
     async def acquire(self):
         """Acquire a permit, then try to adjust concurrency before returning."""
         await self._semaphore.acquire()
-        await self._try_adjust_concurrency()
+        try:
+            await self._try_adjust_concurrency()
+        except BaseException:
+            # The permit is already ours; return it, or a cancelled task keeps it.
+            await self._semaphore._release_async()
+            raise
 
     def release(self):
         """Release a permit."""

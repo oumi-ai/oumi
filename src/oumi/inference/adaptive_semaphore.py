@@ -75,9 +75,9 @@ class AdaptiveSemaphore:
             # cancellation reached it. Give that permit back, or it is lost.
             if waiter_future.done() and not waiter_future.cancelled():
                 await AdaptiveSemaphore._release_async(self)
+            else:
+                await self._remove_waiter_from_queue(waiter_future)
             raise
-        finally:
-            await self._remove_waiter_from_queue(waiter_future)
 
         return True
 
@@ -149,20 +149,21 @@ class PoliteAdaptiveSemaphore(AdaptiveSemaphore):
         super().__init__(initial_capacity=capacity)
         self._queue: deque[float] = deque([-1] * capacity)
 
-    def _get_wait_time(self) -> float:
+    def _get_wait_time(self) -> tuple[float, float]:
         """Calculates the time to wait after acquiring the semaphore.
 
-        Returns a negative number if no wait is needed.
+        The wait time is negative if no wait is needed.
 
         Returns:
-            The time to wait to acquire the semaphore.
+            The time to wait to acquire the semaphore, and the start time taken
+            from the queue (-1 if there was none).
         """
         if len(self._queue) == 0:
-            return -1
+            return -1, -1
         next_start_time = self._queue.popleft()
         if next_start_time == -1:
-            return next_start_time
-        return next_start_time - time.time()
+            return next_start_time, next_start_time
+        return next_start_time - time.time(), next_start_time
 
     async def adjust_capacity(self, new_capacity: int):
         """Adjust the semaphore capacity."""
@@ -182,8 +183,7 @@ class PoliteAdaptiveSemaphore(AdaptiveSemaphore):
         If the queue is empty, no wait is needed.
         """
         await super().acquire()
-        start_time = self._queue[0] if self._queue else -1
-        wait_time = self._get_wait_time()
+        wait_time, start_time = self._get_wait_time()
         if wait_time > 0:
             try:
                 await asyncio.sleep(wait_time)
