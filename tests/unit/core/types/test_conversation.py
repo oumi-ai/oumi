@@ -1539,9 +1539,7 @@ def _assistant_with_payload() -> Message:
     return Message(
         role=Role.ASSISTANT,
         tool_calls=[_TOOL_CALL],
-        provider_payload=ProviderPayload(
-            format="example", model="example/model-1", data=_PAYLOAD_DATA
-        ),
+        provider_payload=ProviderPayload(model="example/model-1", data=_PAYLOAD_DATA),
     )
 
 
@@ -1594,8 +1592,17 @@ def test_message_provider_payload_round_trips_through_a_jsonl_dataset(tmp_path):
     assert dataset.conversation(0).to_json() == conversation.to_json()
 
 
+def test_provider_payload_ignores_an_unknown_key_on_load():
+    stored = {"format": "litellm", "model": "m", "data": {"a": 1}}
+
+    payload = ProviderPayload.model_validate(stored)
+
+    assert payload == ProviderPayload(model="m", data={"a": 1})
+    assert "format" not in payload.model_dump()
+
+
 def test_provider_payload_is_frozen():
-    payload = ProviderPayload(format="example", model="m", data={})
+    payload = ProviderPayload(model="m", data={})
 
     with pytest.raises(pydantic.ValidationError, match="Instance is frozen"):
         payload.data = {"a": 1}  # type: ignore[misc]

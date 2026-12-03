@@ -1231,7 +1231,6 @@ def test_truncate_text_preserves_tool_call_id():
 
 def _tool_conversation(*, with_payload: bool) -> Conversation:
     payload = ProviderPayload(
-        format="example",
         model="example/model-1",
         data={"thinking_blocks": [{"type": "thinking", "signature": "c2ln"}]},
     )

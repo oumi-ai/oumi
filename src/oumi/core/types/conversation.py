@@ -224,11 +224,12 @@ class ProviderPayload(pydantic.BaseModel):
     sent to any model. What is inside is only ever sent back to the provider it came
     from.
 
+    ``data`` holds the extra keys of a LiteLLM chat reply message.
+
     Example for Claude, holding the signature needed to send back the previous turn's
     thinking::
 
         ProviderPayload(
-            format="litellm",
             model="anthropic/claude-sonnet-5-5",
             data={
                 "thinking_blocks": [
@@ -244,14 +245,11 @@ class ProviderPayload(pydantic.BaseModel):
 
     model_config = pydantic.ConfigDict(frozen=True)
 
-    format: str
-    """Names the layout of ``data``. The only value today is ``"litellm"``."""
-
     model: str
     """The model the reply came from, e.g. ``"anthropic/claude-sonnet-5-5"``."""
 
     data: pydantic.JsonValue
-    """The provider's values as opaque JSON, in the layout named by ``format``."""
+    """The provider's values as opaque JSON."""
 
 
 class Message(pydantic.BaseModel):
