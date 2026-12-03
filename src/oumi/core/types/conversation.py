@@ -224,10 +224,11 @@ class ProviderPayload(pydantic.BaseModel):
     sent to any model. What is inside is only ever sent back to the provider it came
     from.
 
-    ``data`` holds the extra keys of a LiteLLM chat reply message.
+    ``data`` holds a LiteLLM chat reply message, either whole or without the values
+    the ``Message`` already holds; see :mod:`oumi.utils.litellm_message_utils`.
 
-    Example for Claude, holding the signature needed to send back the previous turn's
-    thinking::
+    Example for Claude, abridged to the thinking block and its signature, which are
+    needed to send back the previous turn's thinking::
 
         ProviderPayload(
             model="anthropic/claude-sonnet-5-5",
