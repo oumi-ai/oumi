@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import string
 from collections.abc import Mapping
 
 
@@ -146,17 +147,33 @@ class SafeDict(dict):
         return value
 
 
+def _check_placeholders(text: str) -> None:
+    """Refuses format specs, conversions and private attributes in placeholders.
+
+    Templates may come from untrusted users, so a placeholder only reads a value.
+    """
+    for _, field, spec, conversion in string.Formatter().parse(text):
+        if field is not None and (spec or conversion or "._" in field):
+            raise ValueError(
+                f"Unsupported placeholder in {text!r}: use a plain name such as "
+                "{name}, {name.field} or {name[0]}, with no format spec, conversion "
+                "or attribute that starts with an underscore."
+            )
+
+
 def resolve_placeholders(
     text: str,
     values_dict: Mapping[str, object],
     missing_values_allowed: bool = False,
 ) -> str:
     """Resolve placeholder {variables} in the provided text from the values_dict."""
+    _check_placeholders(text)
     return text.format_map(SafeDict(missing_values_allowed, values_dict))
 
 
 def get_placeholders(text: str) -> set[str]:
     """Extract placeholder variable names from text with {variable} syntax."""
+    _check_placeholders(text)
     safe_dict = SafeDict(missing_values_allowed=True)
     text.format_map(safe_dict)
     return safe_dict.placeholder_names
