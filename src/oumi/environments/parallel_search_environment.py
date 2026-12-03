@@ -109,6 +109,11 @@ class ParallelSearchEnvironment(EndpointEnvironment):
             kwargs.endpoint_url,
             kwargs.timeout_seconds,
             kwargs.max_retries,
+            kwargs.max_concurrency,
             headers={"x-api-key": kwargs.resolve_api_key()},
         )
-        return cls(params, ParallelSearchProtocol(client))
+        return cls(
+            params,
+            ParallelSearchProtocol(client),
+            max_concurrency=kwargs.max_concurrency,
+        )

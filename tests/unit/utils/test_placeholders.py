@@ -14,7 +14,11 @@
 
 import pytest
 
-from oumi.utils.placeholders import IndexableValue, resolve_placeholders
+from oumi.utils.placeholders import (
+    IndexableValue,
+    get_placeholders,
+    resolve_placeholders,
+)
 
 
 def test_placeholder_bracket_notation_with_indexable_value():
@@ -126,6 +130,45 @@ def test_resolve_placeholders_missing_values_not_allowed():
     # With missing_values_allowed=False (default), should raise ValueError
     with pytest.raises(ValueError, match="Missing value for placeholder: city"):
         resolve_placeholders(template, values, missing_values_allowed=False)
+
+
+class _Value:
+    def __init__(self, name: str):
+        self.name = name
+
+    def __str__(self) -> str:
+        return self.name
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        "{value.__class__}",
+        "{value.__init__.__globals__:{blank}}",
+        "{value:>1000000000}",
+        "{value!r}",
+    ],
+)
+def test_resolve_placeholders_refuses_specs_conversions_and_private_attributes(
+    template,
+):
+    """A user's template must not reach past the values it was given."""
+    with pytest.raises(ValueError, match="Unsupported placeholder"):
+        resolve_placeholders(template, {"value": _Value("High"), "blank": ""})
+
+
+def test_get_placeholders_refuses_a_format_width():
+    with pytest.raises(ValueError, match="Unsupported placeholder"):
+        get_placeholders("{value:>1000000000}")
+
+
+def test_resolve_placeholders_keeps_attribute_and_index_access():
+    items = IndexableValue([{"prompt": "Hi"}])
+    template = "{value} {value.name} {items[0].prompt} {{literal}}"
+
+    result = resolve_placeholders(template, {"value": _Value("High"), "items": items})
+
+    assert result == "High High Hi {literal}"
 
 
 def test_indexable_value_with_empty_list():
