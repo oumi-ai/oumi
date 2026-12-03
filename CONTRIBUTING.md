@@ -79,10 +79,10 @@ See the [Oumi Style Guide](STYLE_GUIDE.md) for guidelines on how to structure, a
 
 ## Copyright & License Headers
 
-Every source file under `src/` starts with the header below. You don't need to write it: `pre-commit` adds it to new files and sets the year to the current one. Don't copy a header from an existing file, since its year may be out of date.
+To maintain proper copyright and license notices, please include the header at the top of each source code file.
 
 ```python
-# Copyright <current year> - Oumi
+# Copyright 2026 - Oumi
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
