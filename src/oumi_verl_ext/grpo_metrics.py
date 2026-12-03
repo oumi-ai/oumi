@@ -49,7 +49,7 @@ def compute_grpo_metrics(
     }
 
 
-def compute_tool_call_metrics(
+def _compute_tool_call_metrics(
     extra_fields: list[Mapping[str, Any]],
 ) -> dict[str, float]:
     """Averages oumi's tool loop counts over the trajectories that carry them."""
@@ -124,4 +124,4 @@ def _tool_call_step_metrics(tq: Any, batch: Any) -> dict[str, float]:
         partition_id=batch.partition_id,
         select_fields=["extra_fields"],
     )
-    return compute_tool_call_metrics(data["extra_fields"].tolist())
+    return _compute_tool_call_metrics(data["extra_fields"].tolist())

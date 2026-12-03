@@ -6,8 +6,8 @@ import pytest
 import torch
 
 from oumi_verl_ext.grpo_metrics import (
+    _compute_tool_call_metrics,
     compute_grpo_metrics,
-    compute_tool_call_metrics,
     patch_compute_metrics,
 )
 from oumi_verl_ext.tool_episode import DROPPED_CALLS_KEY, MALFORMED_CALLS_KEY
@@ -132,7 +132,7 @@ def test_a_metrics_failure_keeps_verl_s_metrics(caplog):
     ],
 )
 def test_compute_tool_call_metrics(extra_fields, expected):
-    assert compute_tool_call_metrics(extra_fields) == expected
+    assert _compute_tool_call_metrics(extra_fields) == expected
 
 
 def test_a_tool_metrics_failure_keeps_the_grpo_metrics(caplog):
