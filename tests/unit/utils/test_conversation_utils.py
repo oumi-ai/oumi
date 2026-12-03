@@ -6,11 +6,20 @@ from typing import Final
 import PIL.Image
 import pytest
 import responses
+from transformers.utils.chat_template_utils import render_jinja_template
 
 from oumi.builders import build_tokenizer
+from oumi.builders.models import build_chat_template
 from oumi.core.configs import ModelParams
 from oumi.core.tokenizers import BaseTokenizer
-from oumi.core.types.conversation import ContentItem, Conversation, Message, Role, Type
+from oumi.core.types.conversation import (
+    ContentItem,
+    Conversation,
+    Message,
+    ProviderPayload,
+    Role,
+    Type,
+)
 from oumi.core.types.tool_call import (
     FunctionCall,
     ToolCall,
@@ -37,6 +46,7 @@ from oumi.utils.conversation_utils import (
 from oumi.utils.image_utils import (
     create_png_bytes_from_image,
 )
+from oumi.utils.io_utils import get_oumi_root_directory
 from tests import get_testdata_dir
 
 _TEST_IMAGE_DIR: Final[Path] = get_testdata_dir() / "images"
@@ -1217,3 +1227,86 @@ def test_truncate_text_preserves_tool_call_id():
     )
     [out] = truncate_text_in_content_items([msg], tokenizer=tokenizer, max_tokens=3)
     assert out.tool_call_id == "call_xyz"
+
+
+def _tool_conversation(*, with_payload: bool) -> Conversation:
+    payload = ProviderPayload(
+        format="example",
+        model="example/model-1",
+        data={"thinking_blocks": [{"type": "thinking", "signature": "c2ln"}]},
+    )
+    tool_call = ToolCall(
+        id="toolu_1", function=FunctionCall(name="get_weather", arguments="{}")
+    )
+    return Conversation(
+        messages=[
+            Message(role=Role.SYSTEM, content="Be brief."),
+            Message(role=Role.USER, content="Weather in Paris?"),
+            Message(
+                role=Role.ASSISTANT,
+                content="Looking it up.",
+                tool_calls=[tool_call],
+                reasoning_content="The user wants the weather.",
+                provider_payload=payload if with_payload else None,
+            ),
+            Message(role=Role.TOOL, tool_call_id="toolu_1", content="14 C"),
+            Message(
+                role=Role.ASSISTANT,
+                content="It is 14 C.",
+                provider_payload=payload if with_payload else None,
+            ),
+        ]
+    )
+
+
+@pytest.mark.parametrize("group_adjacent_same_role_turns", [False, True])
+def test_create_list_of_message_json_dicts_ignores_provider_payload(
+    group_adjacent_same_role_turns,
+):
+    with_payload = _tool_conversation(with_payload=True)
+    without_payload = _tool_conversation(with_payload=False)
+
+    assert create_list_of_message_json_dicts(
+        with_payload.messages,
+        group_adjacent_same_role_turns=group_adjacent_same_role_turns,
+    ) == create_list_of_message_json_dicts(
+        without_payload.messages,
+        group_adjacent_same_role_turns=group_adjacent_same_role_turns,
+    )
+
+
+@pytest.mark.parametrize(
+    "template_name",
+    sorted(
+        path.stem
+        for path in (get_oumi_root_directory() / "datasets" / "chat_templates").glob(
+            "*.jinja"
+        )
+    ),
+)
+def test_chat_templates_render_the_same_with_a_provider_payload(template_name):
+    """Every bundled template renders, or fails, exactly as without the payload,
+    from both forms of messages oumi hands to ``apply_chat_template``."""
+    chat_template = build_chat_template(template_name)
+
+    def render(conversation: Conversation, tool_form: bool) -> str:
+        if tool_form:
+            messages, tools = create_chat_template_inputs(
+                conversation, tool_arguments_format="mapping", content_format="null"
+            )
+        else:
+            messages, tools = [m.model_dump() for m in conversation.messages], None
+        try:
+            rendered, _ = render_jinja_template(
+                conversations=[messages],
+                tools=[*tools] if tools else None,
+                chat_template=chat_template,
+            )
+        except Exception as e:
+            return f"{type(e).__name__}: {e}"
+        return rendered[0]
+
+    for tool_form in (True, False):
+        assert render(_tool_conversation(with_payload=True), tool_form) == render(
+            _tool_conversation(with_payload=False), tool_form
+        )

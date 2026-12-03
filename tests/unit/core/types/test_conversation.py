@@ -1,4 +1,5 @@
 import base64
+import json
 from typing import Final, cast
 
 import pydantic
@@ -14,11 +15,14 @@ from oumi.core.types.conversation import (
     Conversation,
     FinishReason,
     Message,
+    ProviderPayload,
     Role,
     Type,
 )
 from oumi.core.types.tool_call import FunctionCall, ToolCall, ToolDefinition
+from oumi.datasets.sft.sft_jsonlines import TextSftJsonLinesDataset
 from oumi.utils.image_utils import load_image_png_bytes_from_path
+from oumi.utils.io_utils import save_jsonlines
 
 _SMALL_B64_IMAGE: Final[str] = (
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
@@ -1520,3 +1524,78 @@ def test_message_get_supports_gemma4_chat_template_pattern():
     # The template guards optional sections on these keys.
     assert message.get("tool_calls") is None
     assert message.get("tool_responses") is None
+
+
+# Nulls, unsorted keys, nested lists, non-ASCII text and several kinds of number
+# must all come back unchanged.
+_PAYLOAD_DATA: Final = {
+    "zeta": [{"signature": "c2ln", "text": None}, [1, 2.5, None, True]],
+    "alpha": "\u00e9\u2028",
+    "empty": {},
+}
+
+
+def _assistant_with_payload() -> Message:
+    return Message(
+        role=Role.ASSISTANT,
+        tool_calls=[_TOOL_CALL],
+        provider_payload=ProviderPayload(
+            format="example", model="example/model-1", data=_PAYLOAD_DATA
+        ),
+    )
+
+
+def test_message_provider_payload_defaults_to_none():
+    assert Message(role=Role.ASSISTANT, content="Hi").provider_payload is None
+
+
+def test_message_provider_payload_unset_leaves_serialization_unchanged(
+    test_conversation,
+):
+    conversation = test_conversation[0]
+    # A tool-call conversation as serialized before the field existed.
+    serialized = (
+        '{"messages":[{"content":"Hi","role":"user"},'
+        '{"role":"assistant","tool_calls":[{"id":"call_1","type":"function",'
+        '"function":{"name":"f","arguments":"{}"}}],"content":null},'
+        '{"content":"ok","role":"tool","tool_call_id":"call_1"}],"metadata":{}}'
+    )
+
+    assert Conversation.from_json(serialized).to_json() == serialized
+    for conv in (conversation, Conversation.from_json(serialized)):
+        assert all(m.provider_payload is None for m in conv.messages)
+        assert "provider_payload" not in conv.to_json()
+        assert Conversation.from_dict(conv.to_dict()) == conv
+
+
+def test_message_provider_payload_round_trips_unchanged():
+    conversation = Conversation(
+        messages=[Message(role=Role.USER, content="Hi"), _assistant_with_payload()]
+    )
+    serialized = conversation.to_json()
+
+    assert Conversation.from_dict(conversation.to_dict()) == conversation
+    assert Conversation.from_json(serialized) == conversation
+    assert Conversation.from_json(serialized).to_json() == serialized
+    data_json = json.dumps(_PAYLOAD_DATA, separators=(",", ":"), ensure_ascii=False)
+    assert f'"data":{data_json}}}' in serialized
+
+
+def test_message_provider_payload_round_trips_through_a_jsonl_dataset(tmp_path):
+    conversation = Conversation(
+        messages=[Message(role=Role.USER, content="Hi"), _assistant_with_payload()]
+    )
+    path = tmp_path / "conversations.jsonl"
+    save_jsonlines(path, [conversation.to_dict()])
+
+    dataset = TextSftJsonLinesDataset(dataset_path=path)
+
+    assert dataset.conversation(0) == conversation
+    assert dataset.conversation(0).to_json() == conversation.to_json()
+
+
+def test_provider_payload_is_frozen():
+    payload = ProviderPayload(format="example", model="m", data={})
+
+    with pytest.raises(pydantic.ValidationError, match="Instance is frozen"):
+        payload.data = {"a": 1}  # type: ignore[misc]

@@ -213,6 +213,30 @@ class ContentItem(pydantic.BaseModel):
         return f"{self.content}" if self.is_text() else f"<{self.type.upper()}>"
 
 
+class ProviderPayload(pydantic.BaseModel):
+    """Data a provider returned with an assistant message that chat fields cannot hold.
+
+    Some providers return values, such as signed or encrypted reasoning, that must be
+    sent back unchanged to that provider on the next request. Only code that builds
+    provider requests reads this; everything else ignores it.
+
+    Everything outside ``Message.provider_payload`` is provider-agnostic and may be
+    sent to any model. What is inside is only ever sent back to the provider it came
+    from.
+    """
+
+    model_config = pydantic.ConfigDict(frozen=True)
+
+    format: str
+    """Names the layout of ``data``."""
+
+    model: str
+    """The model the reply came from."""
+
+    data: pydantic.JsonValue
+    """The provider's values as opaque JSON, in the layout named by ``format``."""
+
+
 class Message(pydantic.BaseModel):
     """A message in a conversation.
 
@@ -275,6 +299,14 @@ class Message(pydantic.BaseModel):
     internal deliberation, not the final answer.
 
     Only set on assistant messages.
+    """
+
+    provider_payload: ProviderPayload | None = None
+    """Provider data to send back unchanged with this message, if any.
+
+    Only set on assistant messages. Only code that builds requests for the provider
+    it came from reads it; chat templates, datasets and training ignore it.
+    See :class:`ProviderPayload`.
     """
 
     def model_post_init(self, __context) -> None:
