@@ -1,4 +1,3 @@
-import functools
 import types
 from types import SimpleNamespace
 
@@ -28,11 +27,10 @@ class _Columns(dict):
         }
 
 
-def _kv_batch_get(keys, partition_id, select_fields, extra_fields=None):
+def _kv_batch_get(keys, partition_id, select_fields):
     if select_fields == ["extra_fields"]:
-        rows = np.empty(len(keys), dtype=object)
-        rows[:] = [(extra_fields or {}).get(key, {}) for key in keys]
-        return {"extra_fields": rows}
+        counts = {"p_0_1": {MALFORMED_CALLS_KEY: 1, DROPPED_CALLS_KEY: 0}}
+        return {"extra_fields": np.array([counts.get(k, {}) for k in keys])}
     scores = [torch.tensor(ROWS[key][1]) for key in keys]
     return _Columns(
         uid=np.array([ROWS[key][0] for key in keys]),
@@ -103,6 +101,9 @@ def test_patch_adds_metrics_from_each_session_s_last_output():
         np.std([1.0, 0.5], ddof=1)
     )
     assert metrics["oumi/response_truncation_ratio"] == 0.5
+    # p_1_0 carries no counts, so the means cover p_0_1 alone.
+    assert metrics["oumi/tool_calls_malformed/mean"] == 1.0
+    assert metrics["oumi/tool_calls_dropped/mean"] == 0.0
 
 
 def test_a_metrics_failure_keeps_verl_s_metrics(caplog):
@@ -113,21 +114,14 @@ def test_a_metrics_failure_keeps_verl_s_metrics(caplog):
     assert "Skipped oumi's GRPO metrics" in caplog.text
 
 
-def test_tool_loop_counts_become_per_step_means():
-    # p_1_0 stands for a row run in verl's own tool loop, which adds no counts.
-    counts = {MALFORMED_CALLS_KEY: 1, DROPPED_CALLS_KEY: 0}
-    kv_batch_get = functools.partial(_kv_batch_get, extra_fields={"p_0_1": counts})
+def test_a_step_without_tool_counts_logs_no_tool_metrics(caplog):
+    # Rows run in verl's own tool loop carry no counts.
+    def kv_batch_get(keys, partition_id, select_fields):
+        if select_fields == ["extra_fields"]:
+            return {"extra_fields": np.array([{} for _ in keys])}
+        return _kv_batch_get(keys, partition_id, select_fields)
 
     metrics = _step(_patched_trainer(kv_batch_get))
-
-    assert {k: v for k, v in metrics.items() if "tool_calls" in k} == {
-        "oumi/tool_calls_malformed/mean": 1.0,
-        "oumi/tool_calls_dropped/mean": 0.0,
-    }
-
-
-def test_a_run_without_tool_counts_logs_no_tool_metrics(caplog):
-    metrics = _step(_patched_trainer(_kv_batch_get))
 
     assert not any("tool_calls" in key for key in metrics)
     assert "Skipped" not in caplog.text
