@@ -14,6 +14,7 @@ from oumi.launcher.clusters.slurm_cluster import (
     _ALLOCATION_RUN,
     _ALLOCATION_SETUP,
     SlurmCluster,
+    _create_job_script,
     _from_root,
     _parse_accelerators_to_gres,
     _resources_to_sbatch_kwargs,
@@ -938,6 +939,22 @@ def _run_allocation(job_id: str, start_job: str) -> subprocess.CompletedProcess:
         text=True,
         timeout=60,
     )
+
+
+def test_create_job_script_exports_env_values_literally(tmp_path):
+    marker = tmp_path / "injected"
+    value = f'key; touch {marker} $(id) "quoted"'
+    job = JobConfig(envs={"SECRET": value}, run='printf %s "$SECRET"')
+
+    result = subprocess.run(
+        ["bash", "-c", _create_job_script(job)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert result.stdout == value
+    assert not marker.exists()
 
 
 def test_allocation_runs_the_broadcast_job_and_removes_its_directory(tmp_path):
