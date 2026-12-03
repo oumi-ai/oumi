@@ -224,15 +224,12 @@ class ProviderPayload(pydantic.BaseModel):
     sent to any model. What is inside is only ever sent back to the provider it came
     from.
 
-    For example, Claude signs its thinking. In a multi-turn tool loop the next request
-    must send the thinking block back with its signature unchanged. Otherwise the model
-    does not get its earlier reasoning, and the API rejects a block whose signature
-    does not match. Chat fields have nowhere to put the signature, so it is kept here
-    (the signature below is truncated for the example)::
+    Example for Claude, holding the signature needed to send back the previous turn's
+    thinking::
 
         ProviderPayload(
             format="litellm",
-            model="anthropic/claude-sonnet-4-6",
+            model="anthropic/claude-sonnet-5-5",
             data={
                 "thinking_blocks": [
                     {
@@ -248,19 +245,13 @@ class ProviderPayload(pydantic.BaseModel):
     model_config = pydantic.ConfigDict(frozen=True)
 
     format: str
-    """Names the layout of ``data``.
-
-    For example, ``"litellm"`` means ``data`` holds LiteLLM's extra reply keys.
-    """
+    """Names the layout of ``data``. The only value today is ``"litellm"``."""
 
     model: str
-    """The model the reply came from, e.g. ``"anthropic/claude-sonnet-4-6"``."""
+    """The model the reply came from, e.g. ``"anthropic/claude-sonnet-5-5"``."""
 
     data: pydantic.JsonValue
-    """The provider's values as opaque JSON, in the layout named by ``format``.
-
-    For example, Claude's signed thinking blocks.
-    """
+    """The provider's values as opaque JSON, in the layout named by ``format``."""
 
 
 class Message(pydantic.BaseModel):
