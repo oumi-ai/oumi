@@ -197,6 +197,13 @@ tune = ["optuna>=4.0.0,<5.0"]
 
 bitnet = ["onebitllms>=0.0.3"]
 
+tools = [
+    # TRL's GRPO trainer imports jmespath at runtime when tools are enabled.
+    # Kept optional so only tool-calling users install it; see
+    # `oumi.builders.grpo_environments` for the error when it is missing.
+    "jmespath>=1.0,<2.0",
+]
+
 mcp = [
     "fastmcp>=3.0.0,<4",
     "httpx>=0.28.1,<1",

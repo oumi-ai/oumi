@@ -398,6 +398,44 @@ Rules:
 
 This is particularly useful with rubric-based reward functions (see {gh}`RaR datasets <src/oumi/datasets/grpo/rar_dataset.py>`) where a single function is reused across configs with different judge panels or scoring rules.
 
+### Tool-calling rollouts
+
+`TRL_GRPO` can train a model to call tools, without Ray, vLLM or verl. Point `grpo.environment_config_path` at an {gh}`EnvironmentConfig <src/oumi/core/configs/environment_config.py>`:
+
+```yaml
+training:
+  trainer_type: "TRL_GRPO"
+  reward_functions: ["numeric_match"]
+
+  grpo:
+    num_generations: 8
+    environment_config_path: "configs/examples/grpo_tool_agent/environment.yaml"
+    max_tool_calling_iterations: 2
+```
+
+Oumi builds an `environment_factory` from that config and hands it to TRL's `GRPOTrainer`, which runs the tool-calling loop itself: it generates a turn, parses `<tool_call>` blocks, invokes the matching tool, appends the result, and generates again until the model answers without a tool call or `max_tool_calling_iterations` is reached. The tools come from the environment config, so every environment type (lookup, simulated, database, endpoint) works.
+
+TRL creates one environment per generation slot and calls `reset()` before each rollout. The adapter in {gh}`src/oumi/builders/grpo_environments.py <src/oumi/builders/grpo_environments.py>` rebuilds the underlying `ToolRouter` on `reset()`, so stateful environments start each rollout from their config, and isolation-requiring environments (databases, stateful simulators) get a live instance.
+
+Two details worth knowing:
+
+- Tool result tokens are excluded from the policy loss, so the model is only trained on tokens it generated.
+- A failing tool becomes an observation rather than an exception, which is what lets the model learn to recover from a bad call.
+
+A complete example is in {gh}`configs/examples/grpo_tool_agent <configs/examples/grpo_tool_agent>`.
+
+```{note}
+This path uses TRL's experimental `environment_factory` API, which requires a chat template that supports tool calls (e.g. Qwen3). Text prompts only.
+```
+
+Install the extra that provides TRL's tool-call parser:
+
+```bash
+pip install oumi[tools]
+```
+
+Oumi does not pin `transformers` for this feature, so the version check runs when the factory is built. Tool calling needs `transformers<5.15` with `trl<1.9`, or a `trl` release that reads the legacy `response_schema`; an incompatible pair raises an `ImportError` explaining which side to change.
+
 ### Configuration
 
 #### TRL_GRPO
