@@ -179,6 +179,18 @@ def extract_json(text: str, expected_type: type | None = list) -> dict | list | 
     opener_positions = [i for i in (text.find("["), text.find("{")) if i != -1]
     leading_start = min(opener_positions, default=-1)
 
+    def _is_inside_leading_value(leading: int, position: int) -> bool:
+        """Whether ``position`` lies inside the JSON value that opens at ``leading``.
+
+        A value cut off before it closes still contains every position its
+        parsing reached.
+        """
+        try:
+            _, value_end = json.JSONDecoder().raw_decode(text, leading)
+        except json.JSONDecodeError as e:
+            return e.pos > position
+        return value_end > position
+
     for open_char, close_char in delimiters:
         start = text.find(open_char)
         if start == -1:
@@ -193,6 +205,12 @@ def extract_json(text: str, expected_type: type | None = list) -> dict | list | 
                     return result
             except json.JSONDecodeError:
                 pass
+        if 0 <= leading_start < start and _is_inside_leading_value(
+            leading_start, start
+        ):
+            # ``start`` belongs to the other-typed value that opens first, so
+            # slicing out of it would return a fragment of that value.
+            continue
         end = text.rfind(close_char)
         if end > start:
             try:
