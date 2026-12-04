@@ -474,20 +474,73 @@ class TestAdaptiveSemaphore:
         # Decrease capacity below current usage
         await semaphore.adjust_capacity(2)
         assert semaphore._max_capacity == 2
-        # Current count should never go below 0
-        assert semaphore._current_capacity == 0
+        # 4 permits are held against a capacity of 2, so 2 are owed
+        assert semaphore._current_capacity == -2
 
         # No new acquires should succeed until enough permits are released
         task = asyncio.create_task(semaphore.acquire())
         await asyncio.sleep(0.01)
         assert not task.done()
 
-        # Release 3 permits to get back to positive count
-        for _ in range(3):
+        # The first 2 releases pay back the owed permits
+        for _ in range(2):
             semaphore.release()
+            await asyncio.sleep(0.01)
+            assert not task.done()
+
+        # The third release frees a permit under the new capacity
+        semaphore.release()
 
         # Now the waiting task should complete
         await task
+        assert semaphore._current_capacity == 0
+
+    @pytest.mark.asyncio
+    async def test_adjust_capacity_decrease_limits_holders_while_queued(self):
+        """After a decrease, holders converge to the new capacity under load."""
+        semaphore = AdaptiveSemaphore(10)
+        in_flight = 0
+        peak_after_adjust = 0
+        adjusted = False
+
+        async def work():
+            nonlocal in_flight, peak_after_adjust
+            async with semaphore:
+                in_flight += 1
+                if adjusted:
+                    peak_after_adjust = max(peak_after_adjust, in_flight)
+                await asyncio.sleep(0.02)
+                in_flight -= 1
+
+        tasks = [asyncio.create_task(work()) for _ in range(100)]
+        await asyncio.sleep(0.005)
+        await semaphore.adjust_capacity(5)
+        # Wait until the holders admitted before the decrease have finished
+        await asyncio.sleep(0.05)
+        adjusted = True
+        await asyncio.gather(*tasks)
+
+        assert 0 < peak_after_adjust <= 5
+
+    @pytest.mark.asyncio
+    async def test_cancelled_waiter_returns_handed_over_permit(self):
+        """A waiter cancelled after a release handed it a permit gives it back."""
+        semaphore = AdaptiveSemaphore(1)
+        await semaphore.acquire()
+
+        waiter = asyncio.create_task(semaphore.acquire())
+        await asyncio.sleep(0)
+        assert len(semaphore._waiters) == 1
+
+        # The release hands the permit to the waiter, then the waiter is
+        # cancelled before it can run.
+        await semaphore._release_async()
+        waiter.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiter
+
+        assert semaphore._current_capacity == 1
+        await asyncio.wait_for(semaphore.acquire(), timeout=1)
 
     @pytest.mark.asyncio
     async def test_concurrent_operations(self):
@@ -699,3 +752,64 @@ class TestAdaptiveSemaphore:
         # Semaphore should be in clean state
         assert len(semaphore._waiters) == 0
         assert semaphore._current_capacity == 0  # Still acquired by failed task
+
+
+@pytest.mark.asyncio
+async def test_polite_semaphore_returns_the_permit_when_cancelled_during_the_wait():
+    semaphore = PoliteAdaptiveSemaphore(capacity=1, politeness_policy=60)
+    await semaphore.acquire()
+    await semaphore._release_async()
+    # The next acquire takes the permit, then waits out the politeness delay.
+    task = asyncio.create_task(semaphore.acquire())
+    await asyncio.sleep(0.05)
+    assert semaphore._current_capacity == 0
+
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+    assert task.cancelled()
+    assert semaphore._current_capacity == 1
+    assert len(semaphore._queue) == 1
+
+
+@pytest.mark.asyncio
+async def test_semaphore_returns_a_handed_over_permit_when_the_waiter_is_cancelled():
+    semaphore = AdaptiveSemaphore(1)
+    await semaphore.acquire()
+    waiter = asyncio.create_task(semaphore.acquire())
+    await asyncio.sleep(0)
+    assert len(semaphore._waiters) == 1
+
+    # The release hands the permit to the waiter, which is cancelled before it
+    # gets to run.
+    await semaphore._release_async()
+    waiter.cancel()
+    await asyncio.gather(waiter, return_exceptions=True)
+
+    assert waiter.cancelled()
+    assert semaphore._current_capacity == 1
+    assert len(semaphore._waiters) == 0
+
+
+@pytest.mark.asyncio
+async def test_semaphore_keeps_a_handed_over_permit_while_the_lock_is_busy():
+    semaphore = AdaptiveSemaphore(1)
+    await semaphore.acquire()
+    waiter = asyncio.create_task(semaphore.acquire())
+    await asyncio.sleep(0)
+
+    # The release hands the permit over; the waiter then resumes while another
+    # task holds the lock, and is cancelled there.
+    await semaphore._release_async()
+    async with semaphore._lock:
+        await asyncio.sleep(0)
+        waiter.cancel()
+        await asyncio.sleep(0)
+    await asyncio.gather(waiter, return_exceptions=True)
+
+    # The permit is either the waiter's or back with the semaphore, never lost.
+    if not waiter.cancelled():
+        assert semaphore._current_capacity == 0
+        await semaphore._release_async()
+    assert semaphore._current_capacity == 1
+    assert len(semaphore._waiters) == 0

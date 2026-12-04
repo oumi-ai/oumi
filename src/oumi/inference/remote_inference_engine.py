@@ -873,12 +873,13 @@ class RemoteInferenceEngine(BaseInferenceEngine):
                     )
                     await asyncio.sleep(delay)
 
-                # Re-pace every attempt through the rate limiter so a burst of
-                # retries waking together still respects the RPM/TPM window.
-                if self._rate_limiter is not None:
-                    await self._rate_limiter.wait_if_needed()
-
                 async with semaphore_or_controller:
+                    # Re-pace every attempt through the rate limiter so a burst of
+                    # retries waking together still respects the RPM/TPM window.
+                    # The limiter counts the request when it lets it through, so
+                    # wait for it only once a worker is free to send it.
+                    if self._rate_limiter is not None:
+                        await self._rate_limiter.wait_if_needed()
                     async with session.post(
                         remote_params.api_url,
                         json=api_input,
@@ -1020,10 +1021,19 @@ class RemoteInferenceEngine(BaseInferenceEngine):
         )
         async with self._session() as session:
             tasks = [
-                make_task(conversation, semaphore, session) for conversation in input
+                asyncio.ensure_future(make_task(conversation, semaphore, session))
+                for conversation in input
             ]
             disable_tqdm = len(tasks) < 2
-            return await tqdm.gather(*tasks, disable=disable_tqdm)
+            try:
+                return await tqdm.gather(*tasks, disable=disable_tqdm)
+            finally:
+                # tqdm.gather runs each request in its own task, which outlives a
+                # cancelled caller or a request that raised. Cancel the requests
+                # still running and wait for them, so none keeps going on its own.
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _infer(
         self,
