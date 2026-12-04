@@ -20,6 +20,8 @@ from typing import Any
 
 import numpy as np
 
+from oumi_verl_ext.tool_episode import DROPPED_CALLS_KEY, MALFORMED_CALLS_KEY
+
 logger = logging.getLogger(__name__)
 
 
@@ -59,14 +61,22 @@ def patch_compute_metrics(trainer_base: ModuleType) -> None:
             metrics.update(_step_metrics(trainer_base.tq, self.config, batch))
         except Exception:
             logger.warning("Skipped oumi's GRPO metrics for this step.", exc_info=True)
+        try:
+            metrics.update(_tool_call_step_metrics(trainer_base.tq, batch))
+        except Exception:
+            logger.warning(
+                "Skipped oumi's tool-call metrics for this step.", exc_info=True
+            )
 
     trainer_base.PPOTrainer._compute_metrics = compute_metrics
 
 
-def _last_output_per_session(keys: list[str]) -> list[str]:
+def _last_output_per_session(batch: Any) -> list[str]:
     # Keys are {uid}_{session}_{index}.
     last: dict[str, tuple[int, str]] = {}
-    for key in keys:
+    for key, tag in zip(batch.keys, batch.tags, strict=True):
+        if tag.get("is_padding", False):
+            continue
         session, index = key.rsplit("_", 1)
         if session not in last or int(index) > last[session][0]:
             last[session] = (int(index), key)
@@ -74,17 +84,12 @@ def _last_output_per_session(keys: list[str]) -> list[str]:
 
 
 def _step_metrics(tq: Any, config: Any, batch: Any) -> dict[str, float]:
-    keys = [
-        key
-        for key, tag in zip(batch.keys, batch.tags, strict=True)
-        if not tag.get("is_padding", False)
-    ]
     reward_field = (
         "token_level_rewards" if config.algorithm.use_kl_in_reward else "rm_scores"
     )
     data = tq.kv_batch_get(
         # verl computes GRPO advantages from each session's last output.
-        keys=_last_output_per_session(keys),
+        keys=_last_output_per_session(batch),
         partition_id=batch.partition_id,
         select_fields=["uid", reward_field, "response_mask"],
     )
@@ -97,3 +102,19 @@ def _step_metrics(tq: Any, config: Any, batch: Any) -> dict[str, float]:
         response_lengths=lengths,
         max_response_length=config.actor_rollout_ref.rollout.response_length,
     )
+
+
+def _tool_call_step_metrics(tq: Any, batch: Any) -> dict[str, float]:
+    """Averages oumi's tool loop counts over the trajectories that carry them."""
+    data = tq.kv_batch_get(
+        keys=_last_output_per_session(batch),
+        partition_id=batch.partition_id,
+        select_fields=["extra_fields"],
+    )
+    rows = [f for f in data["extra_fields"].tolist() if MALFORMED_CALLS_KEY in f]
+    if not rows:
+        return {}
+    return {
+        f"oumi/{key.removeprefix('oumi_')}/mean": float(np.mean([r[key] for r in rows]))
+        for key in (MALFORMED_CALLS_KEY, DROPPED_CALLS_KEY)
+    }
