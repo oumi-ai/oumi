@@ -13,7 +13,7 @@
 # limitations under the License.
 
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import torch
 import torch.nn as nn
@@ -554,7 +554,25 @@ def build_tokenizer(
     if template_name:
         tokenizer.chat_template = build_chat_template(template_name=template_name)
 
+    if model_params.chat_template_kwargs:
+        _render_chat_templates_with(tokenizer, model_params.chat_template_kwargs)
+
     return tokenizer
+
+
+def _render_chat_templates_with(tokenizer, template_kwargs: dict[str, Any]) -> None:
+    """Makes the tokenizer render every chat template with these arguments.
+
+    Arguments passed to a call take precedence. Training datasets and collators then
+    render conversations the way inference does, e.g. with reasoning turned off.
+    """
+    defaults = dict(template_kwargs)
+    apply_chat_template = tokenizer.apply_chat_template
+
+    def apply_with_defaults(*args, **kwargs):
+        return apply_chat_template(*args, **{**defaults, **kwargs})
+
+    tokenizer.apply_chat_template = apply_with_defaults
 
 
 def build_peft_model(
