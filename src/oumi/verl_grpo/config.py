@@ -139,8 +139,11 @@ def merge_verl_config(*layers: Mapping[str, Any] | DictConfig) -> DictConfig:
         merged = OmegaConf.merge(defaults, combined)
     except ConfigKeyError as exc:
         raise UnknownVerlKeyError(str(exc.full_key), VERL_VERSION) from exc
-    except ConfigTypeError as exc:
-        key = _find_list_over_map(defaults, combined, "") or str(exc.full_key)
+    except TypeError as exc:
+        # omegaconf raises ConfigTypeError for most shape mismatches, but a plain
+        # TypeError when a list is merged over a map.
+        full_key = exc.full_key if isinstance(exc, ConfigTypeError) else ""
+        key = _find_list_over_map(defaults, combined, "") or str(full_key)
         raise ValueError(f"verl setting '{key}' has the wrong type.") from exc
     assert isinstance(merged, DictConfig)
     _check_shapes_survive(defaults, merged, "")

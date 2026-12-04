@@ -11,9 +11,8 @@ oumi = ["LICENSE", "README.md", "*.jinja"]
 [tool.setuptools]
 # default setuptools config.
 
-# We currently use the Omegaconf dev version, and uv doesn't allow pre-release versions
-# by default. "if-necessary-or-explicit" permits pre-releases when a package is
-# explicitly pinned to one (e.g. omegaconf==2.4.0.dev4) or when no stable release
+# uv doesn't allow pre-release versions by default. "if-necessary-or-explicit"
+# permits them when a package is explicitly pinned to one or when no stable release
 # satisfies the requirement (e.g. opentelemetry-semantic-conventions, which only
 # ships beta versions on PyPI).
 [tool.uv]
@@ -61,11 +60,7 @@ dependencies = [
     "lm_eval[wandb]>=0.4,<0.4.12",
     "mlflow>=3.1",                # >=3.1.4 requires Python3.10>=
     "numpy>=1.26,<2.4",           # verl==0.5.0 depends on numpy<2.0.0
-    # The latest stable version, 2.3.0, is two years old and is causing dependency
-    # conflicts. We'll use the dev version until a new stable version is released.
-    # See https://github.com/oumi-ai/oumi/issues/1377
-    # We pin the exact dev version so that the --pre flag isn't needed for uv pip install.
-    "omegaconf==2.4.0.dev4",
+    "omegaconf>=2.4,<2.5",
     "packaging",
     "pandas>=2.3,<3",
     "peft>=0.17,<0.20",
