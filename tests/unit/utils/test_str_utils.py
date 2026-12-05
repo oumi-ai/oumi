@@ -349,6 +349,26 @@ def test_extract_json_dict_does_not_unwrap_list_payload():
     assert extract_json('[{"a": 1}, {"b": 2}, ', expected_type=dict) is None
 
 
+def test_extract_json_dict_does_not_unwrap_single_element_list():
+    assert extract_json('Result: [{"a": 1}]', expected_type=dict) is None
+    assert extract_json('[{"a": 1}]', expected_type=dict) is None
+    # A list cut off after its first element.
+    assert extract_json('[{"a": 1}, ', expected_type=dict) is None
+    assert extract_json('Result: [{"a": 1}, {"b"', expected_type=dict) is None
+
+
+def test_extract_json_list_does_not_unwrap_dict_payload():
+    assert extract_json('Result: {"a": [1, 2]}', expected_type=list) is None
+    assert extract_json('{"a": [1, 2], "b"', expected_type=list) is None
+
+
+def test_extract_json_typed_skips_closed_unrelated_leading_structure():
+    text = 'According to [1], the JSON is {"a": [1, 2]}'
+    assert extract_json(text, expected_type=dict) == {"a": [1, 2]}
+    assert extract_json('See [1] and [2]: {"a": 1}', expected_type=dict) == {"a": 1}
+    assert extract_json('Option {"a": 1} or [1, 2]', expected_type=list) == [1, 2]
+
+
 def test_extract_json_leading_bracketed_token_is_the_value():
     text = 'According to [1], the JSON is {"a": [1, 2]}'
     assert extract_json(text, expected_type=None) == [1]
