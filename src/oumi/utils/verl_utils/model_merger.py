@@ -85,6 +85,11 @@ except ModuleNotFoundError:
     verl = None
 
 
+def _load_checkpoint_safely(checkpoint_path: Path) -> dict:
+    """Load a checkpoint file with PyTorch's safe weights_only deserialization."""
+    return torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+
+
 @dataclass
 class ModelMergerConfig:
     operation: str  # 'merge' or 'test'
@@ -216,10 +221,8 @@ class FSDPModelMerger(BaseModelMerger):
         )
 
     def _load_rank_zero_state_dict(self, world_size: int) -> dict:
-        return torch.load(
-            Path(self.config.local_dir) / f"model_world_size_{world_size}_rank_0.pt",
-            map_location="cpu",
-            weights_only=False,
+        return _load_checkpoint_safely(
+            Path(self.config.local_dir) / f"model_world_size_{world_size}_rank_0.pt"
         )
 
     def _extract_device_mesh_info(
@@ -289,7 +292,7 @@ class FSDPModelMerger(BaseModelMerger):
                 Path(self.config.local_dir)
                 / f"model_world_size_{world_size}_rank_{rank}.pt"
             )
-            state_dict = torch.load(model_path, map_location="cpu", weights_only=False)
+            state_dict = _load_checkpoint_safely(model_path)
             model_state_dict_lst[rank] = state_dict
             return state_dict
 
@@ -669,9 +672,7 @@ class MegatronModelMerger(BaseModelMerger):
 
         def _process_one_megatron_shard(sharded_dir: str):
             model_file_path = Path(model_ckpt_path) / sharded_dir / "model.pt"
-            state_dict = torch.load(
-                model_file_path, map_location="cpu", weights_only=False
-            )
+            state_dict = _load_checkpoint_safely(model_file_path)
             tp_rank, pp_rank = self._get_tp_pp_rank_from_sharded_dir(sharded_dir)
             model_state_dict_lst[pp_rank][tp_rank] = state_dict
 
