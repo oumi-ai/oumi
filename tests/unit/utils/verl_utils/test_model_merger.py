@@ -14,7 +14,6 @@
 
 import pickle
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 import torch
@@ -22,6 +21,7 @@ import torch
 from oumi.utils.verl_utils.model_merger import (
     FSDPModelMerger,
     MegatronModelMerger,
+    ModelMergerConfig,
 )
 
 WORLD_SIZE = 4
@@ -238,7 +238,12 @@ def test_fsdp_loaders_reject_arbitrary_pickle_payloads(tmp_path):
     torch.save({"model": _CraftedPayload(marker)}, ckpt)
 
     fsdp_merger = FSDPModelMerger.__new__(FSDPModelMerger)
-    fsdp_merger.config = SimpleNamespace(local_dir=str(tmp_path))
+    fsdp_merger.config = ModelMergerConfig(
+        operation="merge",
+        backend="fsdp",
+        local_dir=str(tmp_path),
+        hf_model_config_path=str(tmp_path),
+    )
 
     with pytest.raises(pickle.UnpicklingError):
         fsdp_merger._load_rank_zero_state_dict(world_size=1)
@@ -278,7 +283,12 @@ def test_safe_checkpoints_load_cleanly(tmp_path):
     torch.save(expected, tmp_path / "model_world_size_1_rank_0.pt")
 
     fsdp_merger = FSDPModelMerger.__new__(FSDPModelMerger)
-    fsdp_merger.config = SimpleNamespace(local_dir=str(tmp_path))
+    fsdp_merger.config = ModelMergerConfig(
+        operation="merge",
+        backend="fsdp",
+        local_dir=str(tmp_path),
+        hf_model_config_path=str(tmp_path),
+    )
     loaded_fsdp = fsdp_merger._load_rank_zero_state_dict(world_size=1)
     assert torch.equal(loaded_fsdp["weight"], expected["weight"])
 
