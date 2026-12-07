@@ -383,13 +383,163 @@ def test_call_accepts_any_response_when_the_tool_declares_no_output_schema():
         EndpointEnvironmentKwargs(endpoint_url=_URL, timeout_seconds=0),
         EndpointEnvironmentKwargs(endpoint_url=_URL, timeout_seconds=-1),
         EndpointEnvironmentKwargs(endpoint_url=_URL, max_retries=-1),
+        EndpointEnvironmentKwargs(endpoint_url=_URL, max_retries=True),
+        EndpointEnvironmentKwargs(endpoint_url=_URL, max_retries=False),
+        EndpointEnvironmentKwargs(
+            endpoint_url=_URL,
+            max_retries=1.5,  # type: ignore[arg-type]
+        ),
+        EndpointEnvironmentKwargs(
+            endpoint_url=_URL,
+            max_retries="2",  # type: ignore[arg-type]
+        ),
         EndpointEnvironmentKwargs(endpoint_url=_URL, max_concurrency=0),
         EndpointEnvironmentKwargs(endpoint_url=_URL, max_concurrency=-1),
+        EndpointEnvironmentKwargs(
+            endpoint_url=_URL,
+            request_format="invalid",  # type: ignore[arg-type]
+        ),
+        EndpointEnvironmentKwargs(
+            endpoint_url=_URL,
+            headers_from_env={"": "API_KEY"},
+        ),
+        EndpointEnvironmentKwargs(
+            endpoint_url=_URL,
+            headers_from_env={"   ": "API_KEY"},
+        ),
+        EndpointEnvironmentKwargs(
+            endpoint_url=_URL,
+            headers_from_env={" x-api-key": "API_KEY"},
+        ),
+        EndpointEnvironmentKwargs(
+            endpoint_url=_URL,
+            headers_from_env={"x-api-key ": "API_KEY"},
+        ),
+        EndpointEnvironmentKwargs(
+            endpoint_url=_URL,
+            headers_from_env={"x api key": "API_KEY"},
+        ),
+        EndpointEnvironmentKwargs(
+            endpoint_url=_URL,
+            headers_from_env={"x:api-key": "API_KEY"},
+        ),
+        EndpointEnvironmentKwargs(
+            endpoint_url=_URL,
+            headers_from_env={"x-api-key\n": "API_KEY"},
+        ),
+        EndpointEnvironmentKwargs(
+            endpoint_url=_URL,
+            headers_from_env={"x-api-\u2603": "API_KEY"},
+        ),
+        EndpointEnvironmentKwargs(
+            endpoint_url=_URL,
+            headers_from_env={"x-api-key": "KEY_A", "X-API-Key": "KEY_B"},
+        ),
+        EndpointEnvironmentKwargs(
+            endpoint_url=_URL,
+            headers_from_env={"content-type": "API_KEY"},
+        ),
+        EndpointEnvironmentKwargs(
+            endpoint_url=_URL,
+            headers_from_env={"Content-Type": "API_KEY"},
+        ),
+        EndpointEnvironmentKwargs(
+            endpoint_url=_URL,
+            headers_from_env={"content-length": "API_KEY"},
+        ),
+        EndpointEnvironmentKwargs(
+            endpoint_url=_URL,
+            headers_from_env={"transfer-encoding": "API_KEY"},
+        ),
+        EndpointEnvironmentKwargs(
+            endpoint_url=_URL,
+            headers_from_env={"Host": "API_KEY"},
+        ),
+        EndpointEnvironmentKwargs(
+            endpoint_url=_URL,
+            headers_from_env={"x-api-key": ""},
+        ),
+        EndpointEnvironmentKwargs(
+            endpoint_url=_URL,
+            headers_from_env={"x-api-key": "   "},
+        ),
+        EndpointEnvironmentKwargs(
+            endpoint_url=_URL,
+            headers_from_env={"x-api-key": "123_BAD"},
+        ),
+        EndpointEnvironmentKwargs(
+            endpoint_url=_URL,
+            headers_from_env={"x-api-key": "FOO-BAR"},
+        ),
+        EndpointEnvironmentKwargs(
+            endpoint_url=_URL,
+            headers_from_env={"x-api-key": "API_KEY\n"},
+        ),
+        EndpointEnvironmentKwargs(
+            endpoint_url=_URL,
+            headers_from_env={"x-api-key": 123},  # type: ignore[dict-item]
+        ),
+        EndpointEnvironmentKwargs(
+            endpoint_url=_URL,
+            headers_from_env="not-a-mapping",  # type: ignore[arg-type]
+        ),
     ],
 )
 def test_kwargs_reject_an_unusable_endpoint_configuration(kwargs):
     with pytest.raises(ValueError):
         kwargs.finalize_and_validate()
+
+
+def test_kwargs_reject_non_identifier_env_var_without_echoing_value():
+    kwargs = EndpointEnvironmentKwargs(
+        endpoint_url=_URL,
+        headers_from_env={"Authorization": "Bearer sk-literal-secret-123"},
+    )
+
+    with pytest.raises(ValueError, match="Authorization") as excinfo:
+        kwargs.finalize_and_validate()
+
+    assert "sk-literal-secret-123" not in str(excinfo.value)
+    assert "Bearer" not in str(excinfo.value)
+
+
+def test_kwargs_mutating_request_format_recomputes_default_max_retries():
+    kwargs = EndpointEnvironmentKwargs(endpoint_url=_URL)
+    assert kwargs.max_retries == 3
+
+    kwargs.request_format = "arguments"
+    kwargs.finalize_and_validate()
+
+    assert kwargs.max_retries == 0
+
+
+def test_kwargs_mutating_request_format_preserves_explicit_max_retries():
+    kwargs = EndpointEnvironmentKwargs(endpoint_url=_URL, max_retries=2)
+
+    kwargs.request_format = "arguments"
+    kwargs.finalize_and_validate()
+
+    assert kwargs.max_retries == 2
+
+
+def test_kwargs_mutating_max_retries_to_bool_is_rejected():
+    kwargs = EndpointEnvironmentKwargs(endpoint_url=_URL, request_format="arguments")
+    kwargs.max_retries = False
+
+    with pytest.raises(ValueError, match="max_retries must be an integer"):
+        kwargs.finalize_and_validate()
+
+
+def test_kwargs_reject_literal_headers_in_config():
+    params = EnvironmentParams(
+        id="env",
+        env_type="endpoint",
+        tools=[],
+        env_kwargs={"endpoint_url": _URL, "headers": {"x-api-key": "literal-secret"}},
+    )
+
+    with pytest.raises(ValueError, match="unknown env_kwargs"):
+        parse_env_kwargs(EndpointEnvironmentKwargs, params, env_label="E")
 
 
 def test_environment_is_registered_under_endpoint():
@@ -408,7 +558,23 @@ def test_kwargs_parse_from_a_plain_json_config():
 
     assert kwargs.endpoint_url == _URL
     assert kwargs.timeout_seconds == 5
+    assert kwargs.request_format == "envelope"
+    assert kwargs.headers_from_env == {}
     assert kwargs.max_retries == EndpointEnvironmentKwargs().max_retries
+
+
+def test_kwargs_default_max_retries_depends_on_request_format():
+    envelope_kwargs = EndpointEnvironmentKwargs(endpoint_url=_URL)
+    arguments_kwargs = EndpointEnvironmentKwargs(
+        endpoint_url=_URL, request_format="arguments"
+    )
+    explicit_arguments_kwargs = EndpointEnvironmentKwargs(
+        endpoint_url=_URL, request_format="arguments", max_retries=2
+    )
+
+    assert envelope_kwargs.max_retries == 3
+    assert arguments_kwargs.max_retries == 0
+    assert explicit_arguments_kwargs.max_retries == 2
 
 
 def test_json_http_protocol_sends_the_call_and_its_ids_as_one_body():
@@ -427,6 +593,51 @@ def test_json_http_protocol_sends_the_call_and_its_ids_as_one_body():
         }
     ]
     assert result.output == {"status": "ok"}
+
+
+def test_json_http_protocol_arguments_format_posts_validated_arguments():
+    client = _RecordingHttpClient()
+
+    result = _environment(JsonHttpProtocol(client, request_format="arguments")).call(
+        "place_order", {"item": "X"}, call_id="c1", session_id="s1"
+    )
+
+    assert client.posted == [{"item": "X"}]
+    assert result.output == {"status": "ok"}
+
+
+def test_json_http_protocol_rejects_unknown_request_format():
+    with pytest.raises(ValueError, match="request_format"):
+        JsonHttpProtocol(
+            _RecordingHttpClient(),
+            request_format="invalid",  # type: ignore[arg-type]
+        )
+
+
+def test_requests_json_client_sends_configured_headers(monkeypatch):
+    sent: dict[str, object] = {}
+
+    class _Response:
+        ok = True
+
+        def json(self) -> JsonValue:
+            return {"status": "ok"}
+
+    def fake_post(self, url, *, json, timeout):
+        sent["api_key"] = self.headers.get("x-api-key")
+        return _Response()
+
+    monkeypatch.setattr(requests.Session, "post", fake_post)
+    client = RequestsJsonClient(
+        _URL,
+        timeout_seconds=5,
+        headers={"x-api-key": "configured-key"},
+    )
+
+    client.post_json({"name": "place_order"})
+    client.close()
+
+    assert sent["api_key"] == "configured-key"
 
 
 def test_from_params_posts_to_the_configured_endpoint(monkeypatch):
@@ -463,6 +674,212 @@ def test_from_params_posts_to_the_configured_endpoint(monkeypatch):
         "session_id": "s1",
     }
     assert result.output == {"status": "ok"}
+
+
+def test_from_params_resolves_headers_from_env_and_posts_arguments(monkeypatch):
+    monkeypatch.setenv("ENDPOINT_API_KEY", "secret-token")
+    monkeypatch.setenv("ENDPOINT_TENANT", "tenant-42")
+    sent: dict[str, object] = {}
+
+    class _Response:
+        ok = True
+
+        def json(self) -> JsonValue:
+            return {"status": "ok"}
+
+    def fake_post(self, url, *, json, timeout):
+        sent.update(
+            {
+                "url": url,
+                "json": json,
+                "timeout": timeout,
+                "api_key": self.headers.get("x-api-key"),
+                "tenant": self.headers.get("x-tenant-id"),
+            }
+        )
+        return _Response()
+
+    monkeypatch.setattr(requests.Session, "post", fake_post)
+    env = EndpointEnvironment.from_params(
+        EnvironmentParams(
+            id="env",
+            env_type="endpoint",
+            tools=[_tool()],
+            env_kwargs={
+                "endpoint_url": _URL,
+                "headers_from_env": {
+                    "x-api-key": "ENDPOINT_API_KEY",
+                    "x-tenant-id": "ENDPOINT_TENANT",
+                },
+                "request_format": "arguments",
+            },
+        )
+    )
+
+    result = env.call("place_order", {"item": "X"}, call_id="c1", session_id="s1")
+
+    assert sent == {
+        "url": _URL,
+        "json": {"item": "X"},
+        "timeout": 30.0,
+        "api_key": "secret-token",
+        "tenant": "tenant-42",
+    }
+    assert result.output == {"status": "ok"}
+
+
+@pytest.mark.parametrize("env_value", [None, "", "   "])
+def test_from_params_fails_fast_when_header_env_var_is_missing(monkeypatch, env_value):
+    if env_value is None:
+        monkeypatch.delenv("MISSING_ENDPOINT_KEY", raising=False)
+    else:
+        monkeypatch.setenv("MISSING_ENDPOINT_KEY", env_value)
+
+    with pytest.raises(ValueError, match="MISSING_ENDPOINT_KEY.*x-api-key"):
+        EndpointEnvironment.from_params(
+            EnvironmentParams(
+                id="env",
+                env_type="endpoint",
+                tools=[_tool()],
+                env_kwargs={
+                    "endpoint_url": _URL,
+                    "headers_from_env": {"x-api-key": "MISSING_ENDPOINT_KEY"},
+                },
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    "bad_value",
+    [
+        "sk-super-secret\n",
+        "sk-super-secret\r\n",
+        "sk-super-secret\ninjected",
+        "sk-super-secret\u2603",
+    ],
+)
+def test_from_params_rejects_invalid_header_env_values_without_leaking_secret(
+    monkeypatch, bad_value
+):
+    monkeypatch.setenv("BAD_ENDPOINT_KEY", bad_value)
+
+    with pytest.raises(ValueError, match="BAD_ENDPOINT_KEY.*x-api-key") as excinfo:
+        EndpointEnvironment.from_params(
+            EnvironmentParams(
+                id="env",
+                env_type="endpoint",
+                tools=[_tool()],
+                env_kwargs={
+                    "endpoint_url": _URL,
+                    "headers_from_env": {"x-api-key": "BAD_ENDPOINT_KEY"},
+                },
+            )
+        )
+
+    assert "sk-super-secret" not in str(excinfo.value)
+    assert excinfo.value.__context__ is None
+
+
+def test_from_params_strips_surrounding_whitespace_from_header_values(monkeypatch):
+    monkeypatch.setenv("PADDED_ENDPOINT_KEY", "  trimmed-secret  ")
+    sent: dict[str, object] = {}
+
+    class _Response:
+        ok = True
+
+        def json(self) -> JsonValue:
+            return {"status": "ok"}
+
+    def fake_post(self, url, *, json, timeout):
+        sent["api_key"] = self.headers.get("x-api-key")
+        return _Response()
+
+    monkeypatch.setattr(requests.Session, "post", fake_post)
+    env = EndpointEnvironment.from_params(
+        EnvironmentParams(
+            id="env",
+            env_type="endpoint",
+            tools=[_tool()],
+            env_kwargs={
+                "endpoint_url": _URL,
+                "headers_from_env": {"x-api-key": "PADDED_ENDPOINT_KEY"},
+            },
+        )
+    )
+
+    env.call("place_order", {"item": "X"}, call_id="c1", session_id="s1")
+
+    assert sent["api_key"] == "trimmed-secret"
+
+
+def test_requests_json_client_includes_error_body_excerpt(monkeypatch):
+    class _Response:
+        ok = False
+        status_code = 400
+        text = '{\n  "error": "search_queries must not be empty"\n}'
+
+    def fake_post(self, url, *, json, timeout):
+        return _Response()
+
+    monkeypatch.setattr(requests.Session, "post", fake_post)
+    env = EndpointEnvironment.from_params(
+        EnvironmentParams(
+            id="env",
+            env_type="endpoint",
+            tools=[_tool()],
+            env_kwargs={"endpoint_url": _URL, "request_format": "arguments"},
+        )
+    )
+
+    with pytest.raises(ToolError) as excinfo:
+        env.call("place_order", {"item": "X"}, call_id="c1", session_id="s1")
+
+    assert not isinstance(excinfo.value, EndpointCallError)
+    assert str(excinfo.value) == (
+        'Endpoint returned HTTP 400. Body: { "error": '
+        '"search_queries must not be empty" }'
+    )
+
+
+def test_requests_json_client_truncates_long_error_body_excerpt(monkeypatch):
+    long_body = "x" * 700
+
+    class _Response:
+        ok = False
+        status_code = 502
+        text = long_body
+
+    def fake_post(self, url, *, json, timeout):
+        return _Response()
+
+    monkeypatch.setattr(requests.Session, "post", fake_post)
+    client = RequestsJsonClient(_URL, timeout_seconds=5, max_retries=0)
+
+    with pytest.raises(EndpointStatusError) as excinfo:
+        client.post_json({"item": "X"})
+    client.close()
+
+    message = str(excinfo.value)
+    assert message == f"Endpoint returned HTTP 502. Body: {'x' * 500}..."
+
+
+def test_requests_json_client_omits_body_label_when_error_body_is_empty(monkeypatch):
+    class _Response:
+        ok = False
+        status_code = 422
+        text = "   \n  "
+
+    def fake_post(self, url, *, json, timeout):
+        return _Response()
+
+    monkeypatch.setattr(requests.Session, "post", fake_post)
+    client = RequestsJsonClient(_URL, timeout_seconds=5, max_retries=0)
+
+    with pytest.raises(EndpointStatusError) as excinfo:
+        client.post_json({"item": "X"})
+    client.close()
+
+    assert str(excinfo.value) == "Endpoint returned HTTP 422."
 
 
 # The environment fixes what a call means, never how it travels. These two
@@ -636,6 +1053,154 @@ def test_retries_can_be_turned_off(flaky_endpoint):
     client.close()
 
     assert len(_FlakyHandler.received) == 1
+
+
+def test_arguments_mode_defaults_to_no_retries(flaky_endpoint):
+    """Without call_id/session_id, retries must stay off unless requested."""
+    env = EndpointEnvironment.from_params(
+        EnvironmentParams(
+            id="env",
+            env_type="endpoint",
+            tools=[_tool()],
+            env_kwargs={
+                "endpoint_url": flaky_endpoint,
+                "timeout_seconds": 5.0,
+                "request_format": "arguments",
+            },
+        )
+    )
+
+    with pytest.raises(EndpointCallError):
+        env.call("place_order", {"item": "X"}, call_id="c1", session_id="s1")
+
+    assert _FlakyHandler.received == [{"item": "X"}]
+
+
+def test_arguments_mode_retries_when_max_retries_is_explicit(flaky_endpoint):
+    env = EndpointEnvironment.from_params(
+        EnvironmentParams(
+            id="env",
+            env_type="endpoint",
+            tools=[_tool()],
+            env_kwargs={
+                "endpoint_url": flaky_endpoint,
+                "timeout_seconds": 5.0,
+                "request_format": "arguments",
+                "max_retries": 2,
+            },
+        )
+    )
+
+    result = env.call("place_order", {"item": "X"}, call_id="c1", session_id="s1")
+
+    assert result.output == {"status": "ok"}
+    assert _FlakyHandler.received == [{"item": "X"}] * 3
+
+
+def test_envelope_mode_keeps_default_retries(flaky_endpoint):
+    env = EndpointEnvironment.from_params(
+        EnvironmentParams(
+            id="env",
+            env_type="endpoint",
+            tools=[_tool()],
+            env_kwargs={
+                "endpoint_url": flaky_endpoint,
+                "timeout_seconds": 5.0,
+            },
+        )
+    )
+
+    result = env.call("place_order", {"item": "X"}, call_id="c1", session_id="s1")
+
+    assert result.output == {"status": "ok"}
+    assert len(_FlakyHandler.received) == 3
+    assert _FlakyHandler.received[0]["call_id"] == "c1"
+
+
+def test_envelope_mode_respects_explicit_zero_retries(flaky_endpoint):
+    env = EndpointEnvironment.from_params(
+        EnvironmentParams(
+            id="env",
+            env_type="endpoint",
+            tools=[_tool()],
+            env_kwargs={
+                "endpoint_url": flaky_endpoint,
+                "timeout_seconds": 5.0,
+                "max_retries": 0,
+            },
+        )
+    )
+
+    with pytest.raises(EndpointCallError):
+        env.call("place_order", {"item": "X"}, call_id="c1", session_id="s1")
+
+    assert len(_FlakyHandler.received) == 1
+
+
+class _HeaderInspectingHandler(BaseHTTPRequestHandler):
+    """Records received headers and JSON body over a real HTTP connection."""
+
+    received_headers: list[dict[str, str]] = []
+    received_bodies: list[dict] = []
+
+    def do_POST(self) -> None:  # noqa: N802 - name fixed by BaseHTTPRequestHandler
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        type(self).received_headers.append(
+            {k.lower(): v for k, v in self.headers.items()}
+        )
+        type(self).received_bodies.append(json.loads(body))
+        answer = b'{"status": "ok"}'
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(answer)))
+        self.end_headers()
+        self.wfile.write(answer)
+
+    def log_message(self, *args: object) -> None:
+        """Silence the default stderr request log."""
+
+
+@pytest.fixture
+def header_inspecting_endpoint() -> Iterator[str]:
+    """Run a server that captures incoming HTTP headers and JSON request bodies."""
+    _HeaderInspectingHandler.received_headers = []
+    _HeaderInspectingHandler.received_bodies = []
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _HeaderInspectingHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}/tools"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_from_params_sends_resolved_headers_over_real_http_and_keeps_json_content_type(
+    monkeypatch, header_inspecting_endpoint
+):
+    monkeypatch.setenv("LIVE_ENDPOINT_KEY", "  wire-secret-token  ")
+    env = EndpointEnvironment.from_params(
+        EnvironmentParams(
+            id="env",
+            env_type="endpoint",
+            tools=[_tool()],
+            env_kwargs={
+                "endpoint_url": header_inspecting_endpoint,
+                "timeout_seconds": 5.0,
+                "headers_from_env": {"x-api-key": "LIVE_ENDPOINT_KEY"},
+                "request_format": "arguments",
+            },
+        )
+    )
+
+    result = env.call("place_order", {"item": "X"}, call_id="c1", session_id="s1")
+
+    assert result.output == {"status": "ok"}
+    assert _HeaderInspectingHandler.received_bodies == [{"item": "X"}]
+    assert len(_HeaderInspectingHandler.received_headers) == 1
+    headers = _HeaderInspectingHandler.received_headers[0]
+    assert headers["x-api-key"] == "wire-secret-token"
+    assert headers["content-type"] == "application/json"
 
 
 class _StatusClient:

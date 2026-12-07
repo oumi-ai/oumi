@@ -217,6 +217,15 @@ Agentic synthesis now follows an environment-first model. Tools do not declare a
 
 - **`simulated` environments** are backed by an LLM that simulates tool execution. They can be stateless (no persistent state) or stateful (mutable JSON state across turns). Statefulness is controlled by the optional `state_params` field — when provided, the environment tracks and mutates state across calls; when absent, each call is independent.
 - **`lookup` environments** behave like lookup tables. Each tool defines a set of input-to-output mappings, and `step()` resolves tool calls by matching arguments against those mappings. No LLM is involved.
+- **`endpoint` environments** forward tool calls as HTTP JSON `POST` requests to a remote endpoint and validate each response against the tool's optional `output_schema`. Configure them via `env_kwargs`:
+  - `endpoint_url` (required): URL every tool call is posted to.
+  - `timeout_seconds` (default `30.0`): per-call HTTP timeout.
+  - `max_retries` (default `3` in `"envelope"` mode, `0` in `"arguments"` mode): retries on connection failures and retryable statuses (`429`, `500`, `502`, `503`, `504`).
+  - `max_concurrency` (default `1`): maximum in-flight requests per `step()` batch.
+  - `headers_from_env` (default `{}`): maps HTTP header names to environment variable names (e.g. `{"x-api-key": "PARALLEL_API_KEY"}`), resolved when the environment is built and failing fast if a variable is unset. Literal secret values are not supported in config.
+  - `request_format` (`"envelope"` or `"arguments"`, default `"envelope"`): `"envelope"` wraps each call as `{"name", "arguments", "call_id", "session_id"}` for routing and deduplicable retries; `"arguments"` posts the validated tool arguments directly as the request body.
+
+  See {gh}`configs/examples/synthesis/web_search_synth.yaml <configs/examples/synthesis/web_search_synth.yaml>` for a complete example using a live web search API.
 
 At the config level:
 
