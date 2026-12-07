@@ -12,10 +12,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import pickle
+from pathlib import Path
+
 import pytest
 import torch
 
-from oumi.utils.verl_utils.model_merger import FSDPModelMerger
+from oumi.utils.verl_utils.model_merger import (
+    FSDPModelMerger,
+    MegatronModelMerger,
+    ModelMergerConfig,
+)
 
 WORLD_SIZE = 4
 
@@ -214,3 +221,85 @@ def test_fallback_legacy_format_concatenates_even_identical_shards(merger):
         "w", distinct, None, checkpoint_has_dtensors=False
     )
     assert torch.equal(merged, full)
+
+
+class _CraftedPayload:
+    def __init__(self, marker_path: Path):
+        self.marker_path = marker_path
+
+    def __reduce__(self):
+        return (Path.write_text, (self.marker_path, "pwned"))
+
+
+def test_fsdp_loaders_reject_arbitrary_pickle_payloads(tmp_path):
+    """FSDP checkpoint loaders reject unsafe pickle payloads."""
+    marker = tmp_path / "executed.txt"
+    ckpt = tmp_path / "model_world_size_1_rank_0.pt"
+    torch.save({"model": _CraftedPayload(marker)}, ckpt)
+
+    fsdp_merger = FSDPModelMerger.__new__(FSDPModelMerger)
+    fsdp_merger.config = ModelMergerConfig(
+        operation="merge",
+        backend="fsdp",
+        local_dir=str(tmp_path),
+        hf_model_config_path=str(tmp_path),
+    )
+
+    with pytest.raises(pickle.UnpicklingError):
+        fsdp_merger._load_rank_zero_state_dict(world_size=1)
+    assert not marker.exists()
+
+    with pytest.raises(pickle.UnpicklingError):
+        fsdp_merger._load_and_merge_state_dicts(
+            world_size=1,
+            total_shards=1,
+            mesh_shape=(1,),
+            mesh_dim_names=("fsdp",),
+        )
+    assert not marker.exists()
+
+
+def test_megatron_loader_rejects_arbitrary_pickle_payloads(tmp_path):
+    """Megatron checkpoint loader must reject unsafe pickle payloads."""
+    marker = tmp_path / "executed.txt"
+    shard_dir = tmp_path / "mp_rank_00_000"
+    shard_dir.mkdir()
+    torch.save({"model": _CraftedPayload(marker)}, shard_dir / "model.pt")
+
+    megatron_merger = MegatronModelMerger.__new__(MegatronModelMerger)
+    with pytest.raises(pickle.UnpicklingError):
+        megatron_merger._load_state_dicts(
+            model_ckpt_path=str(tmp_path),
+            sharded_dirs=["mp_rank_00_000"],
+            tp_size=1,
+            pp_size=1,
+        )
+    assert not marker.exists()
+
+
+def test_safe_checkpoints_load_cleanly(tmp_path):
+    """Legitimate tensor checkpoints load cleanly under weights_only=True."""
+    expected = {"weight": torch.arange(6.0).reshape(2, 3)}
+    torch.save(expected, tmp_path / "model_world_size_1_rank_0.pt")
+
+    fsdp_merger = FSDPModelMerger.__new__(FSDPModelMerger)
+    fsdp_merger.config = ModelMergerConfig(
+        operation="merge",
+        backend="fsdp",
+        local_dir=str(tmp_path),
+        hf_model_config_path=str(tmp_path),
+    )
+    loaded_fsdp = fsdp_merger._load_rank_zero_state_dict(world_size=1)
+    assert torch.equal(loaded_fsdp["weight"], expected["weight"])
+
+    shard_dir = tmp_path / "mp_rank_00_000"
+    shard_dir.mkdir()
+    torch.save(expected, shard_dir / "model.pt")
+    megatron_merger = MegatronModelMerger.__new__(MegatronModelMerger)
+    loaded_megatron = megatron_merger._load_state_dicts(
+        model_ckpt_path=str(tmp_path),
+        sharded_dirs=["mp_rank_00_000"],
+        tp_size=1,
+        pp_size=1,
+    )
+    assert torch.equal(loaded_megatron[0][0]["weight"], expected["weight"])
