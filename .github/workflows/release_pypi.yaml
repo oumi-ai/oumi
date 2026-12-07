@@ -28,6 +28,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          # setuptools_scm derives the version from the latest tag.
+          fetch-depth: 0
 
       - name: "Set up Python"
         uses: actions/setup-python@v7
@@ -40,6 +43,10 @@ jobs:
           pip install setuptools wheel twine build
 
       - name: Build package
+        env:
+          # PyPI rejects local versions, so an untagged commit builds as
+          # X.Y.Z.devN instead of X.Y.Z.devN+g<sha>.
+          SETUPTOOLS_SCM_OVERRIDES_FOR_OUMI: '{local_scheme = "no-local-version"}'
         run: python -m build
 
       - name: Check distribution
