@@ -14,6 +14,7 @@
 
 import os
 import re
+import shlex
 import time
 import uuid
 from dataclasses import dataclass, replace
@@ -143,7 +144,9 @@ def _create_job_script(job: JobConfig) -> str:
     last_run_sbatch = _last_sbatch_line(run_lines) + 1
     last_setup_sbatch = _last_sbatch_line(setup_lines) + 1
     # Inject environment variables into the script after SBATCH instructions.
-    env_lines = [f"export {key}={value}" for key, value in job.envs.items()]
+    env_lines = [
+        f"export {key}={shlex.quote(str(value))}" for key, value in job.envs.items()
+    ]
     # Pad the environment variables with newlines.
     env_lines = [""] + env_lines + [""] if env_lines else []
     # Generate the job script.
@@ -407,13 +410,17 @@ class SlurmCluster(BaseCluster):
         self._client.run_commands([f"chmod +x {script_path}"])
         # Submit the job.
         sbatch_kwargs = _resources_to_sbatch_kwargs(job.resources)
-        job_id = self._client.submit_job(
-            str(script_path),
-            str(remote_working_dir),
-            job.num_nodes,
-            name=job_name,
-            **sbatch_kwargs,
-        )
+        try:
+            job_id = self._client.submit_job(
+                str(script_path),
+                str(remote_working_dir),
+                job.num_nodes,
+                name=job_name,
+                **sbatch_kwargs,
+            )
+        finally:
+            # The script holds the job's env vars, and sbatch keeps its own copy.
+            self._client.run_commands([f"rm -f {script_path}"])
         max_retries = 3
         wait_time = 5
         for _ in range(max_retries):
@@ -507,6 +514,8 @@ class SlurmCluster(BaseCluster):
                 " && ".join(commands),
                 "status=$?",
                 f"rm -f {staging_dir}.tgz {staging_dir}.ready",
+                # Kept as the record of the started job, but emptied of its env vars.
+                f": > {staging_dir}/oumi_job.sh",
                 "exit $status",
             ]
         )

@@ -1144,3 +1144,29 @@ def test_consecutive_windows_constants():
 
     assert controller._consecutive_good_windows_required_for_recovery == 2
     assert controller._consecutive_error_windows_for_additional_backoff == 2
+
+
+@pytest.mark.asyncio
+async def test_cancelled_acquire_returns_the_permit():
+    config = create_config(
+        min_concurrency=1,
+        max_concurrency=2,
+        initial_concurrency_factor=0,
+        min_window_size=1,
+    )
+    controller = AdaptiveConcurrencyController(config, politeness_policy=0)
+    await controller.record_success()
+
+    # acquire() takes the permit, then waits on the outcome lock to adjust
+    # concurrency; it is cancelled during that wait.
+    async with controller._outcome_lock:
+        task = asyncio.create_task(controller.acquire())
+        await asyncio.sleep(0.05)
+        assert controller._semaphore._current_capacity == 0
+        task.cancel()
+        await asyncio.sleep(0)
+    await asyncio.gather(task, return_exceptions=True)
+
+    assert task.cancelled()
+    assert controller._semaphore._current_capacity == 1
+    await asyncio.wait_for(controller.acquire(), timeout=5)

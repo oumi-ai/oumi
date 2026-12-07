@@ -39,6 +39,7 @@ class TextCompletionsCollatorWithPadding:
         ignore_index: int = -100,
         pad_to_multiple_of: int | None = None,
         train_on_tool_response_opener: bool = False,
+        train_on_response_template: bool = False,
     ):
         """Custom collator for text LLM training.
 
@@ -68,6 +69,9 @@ class TextCompletionsCollatorWithPadding:
             unchanged.
         train_on_tool_response_opener: Whether the first opener in a tool-result run
             is model-generated and should remain in the loss. Defaults to False.
+        train_on_response_template: Whether ``response_template`` itself stays in
+            the loss, for chat templates whose generation prompt leaves the
+            assistant opener to the model. Defaults to False.
         """
         self._default_collator = DataCollatorForCompletionOnlyLM(
             tokenizer=tokenizer,
@@ -78,6 +82,7 @@ class TextCompletionsCollatorWithPadding:
             tool_response_template=tool_response_template,
             end_of_tool_response_template=end_of_tool_response_template,
             train_on_tool_response_opener=train_on_tool_response_opener,
+            train_on_response_template=train_on_response_template,
             ignore_index=ignore_index,
         )
 

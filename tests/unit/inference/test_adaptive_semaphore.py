@@ -752,3 +752,64 @@ class TestAdaptiveSemaphore:
         # Semaphore should be in clean state
         assert len(semaphore._waiters) == 0
         assert semaphore._current_capacity == 0  # Still acquired by failed task
+
+
+@pytest.mark.asyncio
+async def test_polite_semaphore_returns_the_permit_when_cancelled_during_the_wait():
+    semaphore = PoliteAdaptiveSemaphore(capacity=1, politeness_policy=60)
+    await semaphore.acquire()
+    await semaphore._release_async()
+    # The next acquire takes the permit, then waits out the politeness delay.
+    task = asyncio.create_task(semaphore.acquire())
+    await asyncio.sleep(0.05)
+    assert semaphore._current_capacity == 0
+
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+    assert task.cancelled()
+    assert semaphore._current_capacity == 1
+    assert len(semaphore._queue) == 1
+
+
+@pytest.mark.asyncio
+async def test_semaphore_returns_a_handed_over_permit_when_the_waiter_is_cancelled():
+    semaphore = AdaptiveSemaphore(1)
+    await semaphore.acquire()
+    waiter = asyncio.create_task(semaphore.acquire())
+    await asyncio.sleep(0)
+    assert len(semaphore._waiters) == 1
+
+    # The release hands the permit to the waiter, which is cancelled before it
+    # gets to run.
+    await semaphore._release_async()
+    waiter.cancel()
+    await asyncio.gather(waiter, return_exceptions=True)
+
+    assert waiter.cancelled()
+    assert semaphore._current_capacity == 1
+    assert len(semaphore._waiters) == 0
+
+
+@pytest.mark.asyncio
+async def test_semaphore_keeps_a_handed_over_permit_while_the_lock_is_busy():
+    semaphore = AdaptiveSemaphore(1)
+    await semaphore.acquire()
+    waiter = asyncio.create_task(semaphore.acquire())
+    await asyncio.sleep(0)
+
+    # The release hands the permit over; the waiter then resumes while another
+    # task holds the lock, and is cancelled there.
+    await semaphore._release_async()
+    async with semaphore._lock:
+        await asyncio.sleep(0)
+        waiter.cancel()
+        await asyncio.sleep(0)
+    await asyncio.gather(waiter, return_exceptions=True)
+
+    # The permit is either the waiter's or back with the semaphore, never lost.
+    if not waiter.cancelled():
+        assert semaphore._current_capacity == 0
+        await semaphore._release_async()
+    assert semaphore._current_capacity == 1
+    assert len(semaphore._waiters) == 0

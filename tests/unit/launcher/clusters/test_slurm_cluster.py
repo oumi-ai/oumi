@@ -14,6 +14,7 @@ from oumi.launcher.clusters.slurm_cluster import (
     _ALLOCATION_RUN,
     _ALLOCATION_SETUP,
     SlurmCluster,
+    _create_job_script,
     _from_root,
     _parse_accelerators_to_gres,
     _resources_to_sbatch_kwargs,
@@ -398,6 +399,55 @@ def test_slurm_cluster_run_job(mock_datetime, mock_slurm_client):
     )
     mock_slurm_client.get_job.assert_called_with("1234")
     assert job_status == expected_status
+
+
+def test_slurm_cluster_run_job_deletes_the_script_after_submitting(
+    mock_datetime, mock_slurm_client
+):
+    """The script carries the job's env vars, so it must not stay on the cluster."""
+    cluster = SlurmCluster("debug@host", mock_slurm_client)
+    mock_successful_cmd = Mock()
+    mock_successful_cmd.exit_code = 0
+    mock_slurm_client.run_commands.return_value = mock_successful_cmd
+    mock_slurm_client.submit_job.return_value = "1234"
+    mock_slurm_client.get_job.return_value = JobStatus(
+        id="1234",
+        name="some name",
+        status="RUNNING",
+        metadata="",
+        cluster="mycluster",
+        done=False,
+        state=JobState.PENDING,
+    )
+    manager = Mock()
+    manager.attach_mock(mock_slurm_client.submit_job, "submit_job")
+    manager.attach_mock(mock_slurm_client.run_commands, "run_commands")
+
+    cluster.run_job(_get_default_job("slurm"))
+
+    script_path = "~/oumi_launcher/20241009_130424513094/oumi_job.sh"
+    submit_index = [c[0] for c in manager.mock_calls].index("submit_job")
+    assert (
+        call.run_commands([f"rm -f {script_path}"])
+        in manager.mock_calls[submit_index + 1 :]
+    )
+
+
+def test_slurm_cluster_run_job_deletes_the_script_when_submitting_fails(
+    mock_datetime, mock_slurm_client
+):
+    cluster = SlurmCluster("debug@host", mock_slurm_client)
+    mock_successful_cmd = Mock()
+    mock_successful_cmd.exit_code = 0
+    mock_slurm_client.run_commands.return_value = mock_successful_cmd
+    mock_slurm_client.submit_job.side_effect = RuntimeError("Failed to submit job.")
+
+    with pytest.raises(RuntimeError, match="Failed to submit job"):
+        cluster.run_job(_get_default_job("slurm"))
+
+    mock_slurm_client.run_commands.assert_called_with(
+        ["rm -f ~/oumi_launcher/20241009_130424513094/oumi_job.sh"]
+    )
 
 
 def test_slurm_cluster_run_job_no_working_dir(mock_datetime, mock_slurm_client):
@@ -880,8 +930,8 @@ def test_slurm_cluster_start_job(mock_datetime, mock_slurm_client):
     )
     mock_slurm_client.put.assert_called_once_with(job_script, f"{staging}/oumi_job.sh")
     # The ready marker is broadcast only after the archive, both into the
-    # allocation's directory, and the broadcast files are removed from the
-    # controller either way.
+    # allocation's directory. Either way, the broadcast files are removed from the
+    # controller and the staged script is emptied of its env vars.
     sbcast = "sbcast --force --jobid=1234"
     mock_slurm_client.run_commands.assert_called_once_with(
         [
@@ -895,6 +945,7 @@ def test_slurm_cluster_start_job(mock_datetime, mock_slurm_client):
             f" && {sbcast} {staging}.ready /tmp/oumi_allocation_1234/ready",
             "status=$?",
             f"rm -f {staging}.tgz {staging}.ready",
+            f": > {staging}/oumi_job.sh",
             "exit $status",
         ]
     )
@@ -938,6 +989,22 @@ def _run_allocation(job_id: str, start_job: str) -> subprocess.CompletedProcess:
         text=True,
         timeout=60,
     )
+
+
+def test_create_job_script_exports_env_values_literally(tmp_path):
+    marker = tmp_path / "injected"
+    value = f'key; touch {marker} $(id) "quoted"'
+    job = JobConfig(envs={"SECRET": value}, run='printf %s "$SECRET"')
+
+    result = subprocess.run(
+        ["bash", "-c", _create_job_script(job)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert result.stdout == value
+    assert not marker.exists()
 
 
 def test_allocation_runs_the_broadcast_job_and_removes_its_directory(tmp_path):

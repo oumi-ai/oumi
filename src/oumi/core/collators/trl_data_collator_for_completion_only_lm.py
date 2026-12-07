@@ -60,6 +60,10 @@ class DataCollatorForCompletionOnlyLM(DataCollatorForLanguageModeling):
             result. Both are needed to exclude tool results from the loss.
         train_on_tool_response_opener: Whether the first opener in a tool-result run
             is model-generated and should remain in the loss. Defaults to False.
+        train_on_response_template: Whether ``response_template`` itself stays in
+            the loss, for chat templates whose generation prompt does not emit the
+            assistant opener, so the model must generate it. Only applies to
+            ``all_assistant_turns``. Defaults to False.
         mlm: Whether to use masked language modeling. Default False.
         ignore_index: Label value for masked tokens. Default -100.
         padding_free: Remove padding and add position_ids. Default False.
@@ -100,6 +104,7 @@ class DataCollatorForCompletionOnlyLM(DataCollatorForLanguageModeling):
         tool_response_template: str | list[int] | None = None,
         end_of_tool_response_template: str | list[int] | None = None,
         train_on_tool_response_opener: bool = False,
+        train_on_response_template: bool = False,
         mlm: bool = False,
         ignore_index: int = -100,
         padding_free: bool = False,
@@ -120,6 +125,7 @@ class DataCollatorForCompletionOnlyLM(DataCollatorForLanguageModeling):
             end_of_tool_response_template
         )
         self.train_on_tool_response_opener = train_on_tool_response_opener
+        self.train_on_response_template = train_on_response_template
 
         if train_target not in self._VALID_TRAIN_TARGETS:
             valid = sorted(self._VALID_TRAIN_TARGETS - {"_legacy_instruction_response"})
@@ -348,8 +354,11 @@ class DataCollatorForCompletionOnlyLM(DataCollatorForLanguageModeling):
                     # No EOT found — content_end == n (end of real content).
                     # Do NOT extend past n or we'd unmask into padding.
                     unmask_end = content_end
-                batch["labels"][i, content_start:unmask_end] = batch["input_ids"][
-                    i, content_start:unmask_end
+                unmask_start = (
+                    resp_pos if self.train_on_response_template else content_start
+                )
+                batch["labels"][i, unmask_start:unmask_end] = batch["input_ids"][
+                    i, unmask_start:unmask_end
                 ]
                 self._mask_tool_response_spans(batch, i, seq, content_start, unmask_end)
 
