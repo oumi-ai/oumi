@@ -29,7 +29,7 @@ from trl import DPOTrainer
 
 # The FSDP precompute overrides below copy private TRL and Transformers methods that
 # are unchanged across these ranges. Re-check them before widening a range.
-_FSDP_PRECOMPUTE_VERSIONS = {"transformers": ">=5.3,<5.17", "trl": ">=1.0,<1.7"}
+_FSDP_PRECOMPUTE_VERSIONS = {"transformers": ">=5.3,<5.18", "trl": ">=1.0,<1.7.1"}
 
 _TOKENIZED_DPO_COLUMN_SETS = (
     frozenset(("prompt_ids", "chosen_ids", "rejected_ids")),
