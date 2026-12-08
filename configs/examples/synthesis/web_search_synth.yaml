@@ -1,0 +1,226 @@
+# Web Search Tool-Use Synthesis — Live HTTP Endpoint Environment
+#
+# Generates multi-turn conversations between a user asking factual or
+# research questions and an assistant that calls a live web search API
+# through `EndpointEnvironment`.
+#
+# This example uses the Parallel Search v1 API (`https://api.parallel.ai/v1/search`)
+# as the concrete endpoint:
+#
+#   - `headers_from_env` resolves the `x-api-key` header from `PARALLEL_API_KEY`
+#     when the environment is built, keeping secrets out of YAML configs.
+#   - `request_format: arguments` posts the validated tool arguments directly
+#     as the JSON request body (matching Parallel's v1 `/v1/search` schema).
+#   - `max_retries` is omitted so it uses the `arguments`-mode default of `0`
+#     (avoiding duplicate billed requests when no call id is sent).
+#
+# Adapting for other providers:
+#   - Change `endpoint_url` to your provider's JSON POST search endpoint.
+#   - Update `headers_from_env` to match the provider's authentication header
+#     and environment variable (e.g. `Authorization: MY_SEARCH_AUTH_HEADER`).
+#   - Update the `web_search` tool's `parameters` (and optional `output_schema`)
+#     to match your provider's request and response JSON schemas.
+#   - For an Oumi-native tool server that expects the `{name, arguments,
+#     call_id, session_id}` wrapper and deduplicates retries, omit
+#     `request_format` (or set it to `envelope`).
+#
+# Requirements:
+#   - Set OPENAI_API_KEY in the environment (or switch `inference_config` to
+#     another native-tool-calling engine).
+#   - Set PARALLEL_API_KEY in the environment (get a key at
+#     https://platform.parallel.ai).
+#
+# Usage:
+#   oumi synth -c oumi://configs/examples/synthesis/web_search_synth.yaml
+#
+# See Also:
+#   - Documentation: https://oumi.ai/docs/en/latest/user_guides/synth.html
+#   - Config class: oumi.core.configs.SynthesisConfig
+#   - Params class: oumi.core.configs.params.synthesis_params.GeneralSynthesisParams
+#   - Env config class: oumi.core.configs.environment_config.EnvironmentConfig
+#   - EndpointEnvironment: oumi.environments.endpoint_environment.EndpointEnvironment
+#   - Parallel Search v1 API: https://docs.parallel.ai/api-reference/search/web
+#   - Other synthesis configs: configs/**/*synth.yaml
+
+strategy: GENERAL
+num_samples: 25
+output_path: web_search_dataset.jsonl
+
+environment_config:
+  environments:
+    - id: web_search_api
+      env_type: endpoint
+      name: Web Search Endpoint
+      description: Live web search endpoint backed by the Parallel Search v1 API.
+      env_kwargs:
+        endpoint_url: https://api.parallel.ai/v1/search
+        headers_from_env:
+          x-api-key: PARALLEL_API_KEY
+        request_format: arguments
+        timeout_seconds: 30.0
+      tools:
+        - id: web_search
+          name: Web Search
+          description: >-
+            Search the live web and return ranked results with relevant
+            excerpts. Provide a natural-language `objective` describing the
+            goal of the search together with 1-3 concise keyword
+            `search_queries`.
+          parameters:
+            type: object
+            properties:
+              objective:
+                type: string
+                description: >-
+                  Natural-language description of the underlying question or
+                  goal driving the search. Used together with `search_queries`
+                  to focus results on the most relevant content.
+              search_queries:
+                type: array
+                description: >-
+                  Concise keyword search queries (3-6 words each). Provide 1-3
+                  queries for best results.
+                items:
+                  type: string
+                minItems: 1
+            required:
+              - objective
+              - search_queries
+            additionalProperties: false
+          output_schema:
+            type: object
+            properties:
+              search_id:
+                type: string
+                description: Unique identifier for the search request.
+              results:
+                type: array
+                description: Search results ordered by decreasing relevance.
+                items:
+                  type: object
+                  properties:
+                    url:
+                      type: string
+                    title:
+                      type: ["string", "null"]
+                    publish_date:
+                      type: ["string", "null"]
+                    excerpts:
+                      type: array
+                      items:
+                        type: string
+                  required: [url, excerpts]
+              session_id:
+                type: string
+                description: Session identifier returned by the search API.
+            required: [search_id, results, session_id]
+
+strategy_params:
+  sampled_attributes:
+    - id: research_topic
+      name: Research Topic
+      description: Domain of the user's web research question
+      possible_values:
+        - id: open_source_ml
+          name: Open-Source ML & AI Tooling
+          description: Questions about open-source ML frameworks, benchmarks, model releases, or inference engines
+        - id: developer_infrastructure
+          name: Developer Infrastructure & Cloud
+          description: Questions about databases, deployment platforms, APIs, or developer tools
+        - id: science_and_climate
+          name: Science & Climate Technology
+          description: Questions about recent scientific findings, energy technology, or space missions
+        - id: technical_standards
+          name: Web & Software Standards
+          description: Questions about programming language releases, RFCs, or browser specifications
+
+    - id: question_style
+      name: Question Style
+      description: How the user frames their question and follow-ups
+      possible_values:
+        - id: fact_check
+          name: Fact Check
+          description: Asks for specific current facts, versions, or dates with source URLs
+        - id: comparison
+          name: Comparison
+          description: Compares two tools, standards, or releases and asks for concrete trade-offs
+        - id: deep_dive
+          name: Deep Dive
+          description: Starts with a broad question and follows up on specific details from the first answer
+
+  multiturn_attributes:
+    - id: web_search_conversation
+      min_turns: 2
+      max_turns: 4
+      available_environments:
+        - web_search_api
+      available_tools:
+        - web_search
+      max_consecutive_tool_turns: 3
+
+      conversation_planner: |
+        Plan a realistic multi-turn research conversation on
+        "{research_topic.name}" ({research_topic.description}) using the
+        "{question_style.name}" style ({question_style.description}).
+
+        Guidelines:
+        - Choose a concrete, specific question that requires up-to-date web
+          information rather than static trivia.
+        - On the first assistant turn, instruct the assistant to call
+          `web_search` with a clear `objective` and 1-3 focused
+          `search_queries`.
+        - For "Comparison" or "Deep Dive", plan a follow-up user question that
+          either probes a detail from the assistant's answer or triggers a
+          second targeted `web_search` call.
+
+      role_instruction_messages:
+        USER: |
+          You are a curious, well-informed user asking a research assistant
+          about {research_topic.name} ({research_topic.description}).
+          Your style is {question_style.name}: {question_style.description}
+
+          Guidelines:
+          - You do not have web access yourself; rely on the assistant to
+            search and cite sources.
+          - Ask concrete, natural questions and keep messages concise.
+          - Do not break character or mention the synthesis setup.
+
+          Output only your message, nothing else.
+
+        ASSISTANT: |
+          You are a concise, source-grounded research assistant with access to
+          the `web_search(objective, search_queries)` tool.
+
+          Guidelines:
+          - Always call `web_search` before answering questions about current
+            releases, benchmarks, specifications, or recent events.
+          - Pass both a self-contained `objective` and 1-3 concise keyword
+            `search_queries` (3-6 words each).
+          - Ground every factual claim in the returned excerpts and include
+            source URLs from the search results.
+          - If the first search does not fully answer the question, refine your
+            queries and search again rather than guessing.
+          - For follow-up questions already covered by earlier search results,
+            answer directly without redundant searches.
+
+          Follow the plan's direction for this turn. Output only your response.
+
+      output_system_prompt: |
+        You are a concise, source-grounded research assistant with access to
+        the `web_search` tool. Use `web_search` to look up current facts and
+        cite source URLs from the returned results.
+
+  passthrough_attributes:
+    - web_search_conversation
+    - web_search_conversation_plan
+
+inference_config:
+  model:
+    model_name: gpt-4o-mini
+  engine: OPENAI
+  generation:
+    max_new_tokens: 2048
+    temperature: 0.7
+    top_p: 0.9
+  remote_params:
+    num_workers: 5

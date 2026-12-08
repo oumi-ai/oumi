@@ -12,6 +12,7 @@ This directory contains example configurations for different data synthesis use 
 6. [Dynamic Few-Shot Sampling](#6-dynamic-few-shot-sampling-dynamic_few_shot_synthyaml) - Randomly sample examples for diversity
 7. [Multi-turn Conversation Synthesis](#7-multi-turn-conversation-synthesis-multiturn_conversation_synthyaml) - Generate dynamic, variable-length conversations
 8. [Library Tool-Use Synthesis](#8-library-tool-use-synthesis-library_tool_use_synthyaml) - Generate tool-using assistant conversations against a lookup environment
+9. [Web Search Tool-Use Synthesis](#9-web-search-tool-use-synthesis-web_search_synthyaml) - Generate tool-using assistant conversations backed by a live HTTP search endpoint
 
 ### 1. Question-Answer Generation (`question_answer_synth.yaml`)
 
@@ -454,6 +455,25 @@ oumi synth -c configs/examples/synthesis/multiturn_conversation_synth.yaml
 **Run with**:
 ```bash
 oumi synth -c configs/examples/synthesis/library_tool_use_synth.yaml
+```
+
+### 9. Web Search Tool-Use Synthesis (`web_search_synth.yaml`)
+
+**Purpose**: Generate multi-turn research conversations where an assistant calls a live HTTP JSON API via `EndpointEnvironment`.
+
+**What it does**: Samples a research topic and question style, then runs a multi-turn conversation in which the assistant calls `web_search` against the Parallel Search v1 endpoint (`https://api.parallel.ai/v1/search`) and grounds its answers in the returned excerpts and URLs.
+
+**Key features**:
+- **Live HTTP `endpoint` environment**: forwards validated tool arguments directly to `https://api.parallel.ai/v1/search` using `request_format: arguments`.
+- **Environment-based auth headers**: resolves `x-api-key` from `PARALLEL_API_KEY` via `headers_from_env` so no credentials are stored in YAML.
+- **Safe retry default**: omits `max_retries`, inheriting the `arguments`-mode default of `0` to avoid repeating billed requests.
+- **Provider-adaptable**: includes notes on updating `endpoint_url`, `headers_from_env`, and tool schemas to target other search or JSON API providers.
+
+**Run with**:
+```bash
+export OPENAI_API_KEY="your-openai-api-key"
+export PARALLEL_API_KEY="your-parallel-api-key"
+oumi synth -c configs/examples/synthesis/web_search_synth.yaml
 ```
 
 ## Usage Tips

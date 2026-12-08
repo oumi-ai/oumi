@@ -16,15 +16,20 @@
 
 from __future__ import annotations
 
+import os
+import re
 import uuid
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
-from typing import Any, Protocol
+from dataclasses import dataclass, field
+from typing import Any, Literal, Protocol, cast
 
 import jsonschema
 import requests
 from pydantic import JsonValue
 from requests.adapters import DEFAULT_POOLSIZE, HTTPAdapter, Retry
+from requests.exceptions import InvalidHeader
+from requests.utils import check_header_validity
 
 from oumi.core.configs.params.base_params import BaseParams
 from oumi.core.configs.params.environment_params import EnvironmentParams
@@ -40,6 +45,26 @@ _RETRY_BACKOFF_FACTOR = 0.5
 _RETRY_STATUSES = (429, 500, 502, 503, 504)
 # 408 and 429 are the endpoint asking to be tried again, not the tool refusing.
 _TRANSIENT_CLIENT_STATUSES = (408, 429)
+_VALID_REQUEST_FORMATS = ("envelope", "arguments")
+_MAX_ERROR_BODY_CHARS = 500
+_ENV_VAR_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_RESERVED_HEADERS = frozenset(
+    {"content-type", "content-length", "transfer-encoding", "host"}
+)
+
+
+def _format_status_error(response: requests.Response) -> str:
+    """Build an error message for a non-2xx response with a truncated body excerpt."""
+    message = f"Endpoint returned HTTP {response.status_code}."
+    raw_body = getattr(response, "text", None)
+    if not isinstance(raw_body, str):
+        return message
+    excerpt = " ".join(raw_body.split())
+    if not excerpt:
+        return message
+    if len(excerpt) > _MAX_ERROR_BODY_CHARS:
+        excerpt = excerpt[:_MAX_ERROR_BODY_CHARS] + "..."
+    return f"{message} Body: {excerpt}"
 
 
 class EndpointStatusError(Exception):
@@ -75,12 +100,14 @@ class EndpointEnvironmentKwargs(BaseParams):
     timeout_seconds: float = _DEFAULT_TIMEOUT_SECONDS
     """How long to wait for the endpoint to answer one call."""
 
-    max_retries: int = _DEFAULT_MAX_RETRIES
+    max_retries: int | None = None
     """Retries for a connection failure or a retryable status.
 
-    A retry re-sends the identical body, so an endpoint deduplicating on
-    ``{session_id}:{call_id}`` performs the side effect once. Set to 0 for an
-    endpoint that does not deduplicate.
+    Defaults to 3 in ``"envelope"`` mode and 0 in ``"arguments"`` mode. In
+    ``"envelope"`` mode a retry re-sends the identical body, so an endpoint
+    deduplicating on ``{session_id}:{call_id}`` performs the side effect once.
+    In ``"arguments"`` mode those ids are not sent, so retries are disabled by
+    default unless set explicitly.
     """
 
     max_concurrency: int = 1
@@ -93,16 +120,114 @@ class EndpointEnvironmentKwargs(BaseParams):
     fails.
     """
 
+    headers_from_env: dict[str, str] = field(default_factory=dict)
+    """HTTP headers to send on every request, resolved from environment variables.
+
+    Maps each HTTP header name to the environment variable holding its value,
+    e.g. ``{"x-api-key": "MY_API_KEY"}``. Resolved when the environment is
+    built; fails fast if any referenced variable is unset or empty. Literal
+    secret values are not supported in config.
+    """
+
+    request_format: Literal["envelope", "arguments"] = "envelope"
+    """JSON body shape posted to the endpoint for each tool call.
+
+    ``"envelope"`` (default) wraps the call as
+    ``{"name", "arguments", "call_id", "session_id"}`` so endpoints can route
+    multiple tools and deduplicate retries. ``"arguments"`` posts the validated
+    tool arguments directly as the request body.
+    """
+
     def __finalize_and_validate__(self) -> None:
-        """Validate the endpoint configuration."""
+        """Finalize and validate the endpoint configuration."""
         if not self.endpoint_url:
             raise ValueError("endpoint_url is required.")
         if self.timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be positive.")
+        if self.request_format not in _VALID_REQUEST_FORMATS:
+            raise ValueError(
+                f"request_format must be one of {_VALID_REQUEST_FORMATS}, "
+                f"got {self.request_format!r}."
+            )
+        if self.max_retries is None:
+            self.max_retries = (
+                0 if self.request_format == "arguments" else _DEFAULT_MAX_RETRIES
+            )
+        if isinstance(self.max_retries, bool) or not isinstance(self.max_retries, int):
+            raise ValueError("max_retries must be an integer.")
         if self.max_retries < 0:
             raise ValueError("max_retries cannot be negative.")
         if self.max_concurrency <= 0:
             raise ValueError("max_concurrency must be positive.")
+        if not isinstance(self.headers_from_env, Mapping):
+            raise ValueError("headers_from_env must be a mapping of str to str.")
+        seen_headers: set[str] = set()
+        for header_name, env_var in self.headers_from_env.items():
+            if not isinstance(header_name, str):
+                raise ValueError(
+                    "headers_from_env contains an invalid HTTP header name."
+                )
+            try:
+                check_header_validity((header_name, ""))
+            except InvalidHeader:
+                raise ValueError(
+                    "headers_from_env contains an invalid HTTP header name."
+                ) from None
+            lowered = header_name.lower()
+            if lowered in _RESERVED_HEADERS:
+                raise ValueError(
+                    "headers_from_env cannot override reserved HTTP header "
+                    f"'{header_name}'."
+                )
+            if lowered in seen_headers:
+                raise ValueError(
+                    "headers_from_env contains duplicate HTTP header "
+                    f"'{header_name}' (header names are case-insensitive)."
+                )
+            seen_headers.add(lowered)
+            if not isinstance(env_var, str) or not _ENV_VAR_NAME_RE.fullmatch(env_var):
+                raise ValueError(
+                    f"headers_from_env env var name for header '{header_name}' "
+                    "must be a valid environment variable identifier matching "
+                    "[A-Za-z_][A-Za-z0-9_]*."
+                )
+
+    def resolve_headers(self) -> dict[str, str]:
+        """Resolve ``headers_from_env`` against the current process environment.
+
+        Raises:
+            ValueError: If any referenced environment variable is unset, empty,
+                or contains an invalid HTTP header value.
+        """
+        missing: list[tuple[str, str]] = []
+        resolved: dict[str, str] = {}
+        for header_name, env_var in self.headers_from_env.items():
+            raw_value = os.environ.get(env_var)
+            value = raw_value.strip(" \t") if raw_value is not None else ""
+            if not value:
+                missing.append((header_name, env_var))
+                continue
+            invalid = False
+            try:
+                check_header_validity((header_name, value))
+            except InvalidHeader:
+                invalid = True
+            if invalid:
+                raise ValueError(
+                    f"Environment variable '{env_var}' for header '{header_name}' "
+                    "contains an invalid HTTP header value."
+                )
+            resolved[header_name] = value
+        if missing:
+            details = ", ".join(
+                f"{env_var} (for header '{header_name}')"
+                for header_name, env_var in missing
+            )
+            raise ValueError(
+                "Missing required environment variable(s) for endpoint headers: "
+                f"{details}."
+            )
+        return resolved
 
 
 @dataclass(frozen=True)
@@ -179,11 +304,14 @@ class RequestsJsonClient:
         timeout_seconds: float,
         max_retries: int = _DEFAULT_MAX_RETRIES,
         max_concurrency: int = 1,
+        headers: Mapping[str, str] | None = None,
     ) -> None:
         """Send every call to ``url``, waiting at most ``timeout_seconds``."""
         self._url = url
         self._timeout_seconds = timeout_seconds
         self._session = requests.Session()
+        if headers:
+            self._session.headers.update(headers)
         # urllib3 leaves POST out of allowed_methods because a resend can repeat
         # a side effect; the call's ids are what make resending safe here.
         adapter = HTTPAdapter(
@@ -212,7 +340,7 @@ class RequestsJsonClient:
         )
         if not response.ok:
             raise EndpointStatusError(
-                response.status_code, f"Endpoint returned HTTP {response.status_code}."
+                response.status_code, _format_status_error(response)
             )
         return response.json()
 
@@ -224,15 +352,28 @@ class RequestsJsonClient:
 class JsonHttpProtocol:
     """Sends each tool call as one JSON POST whose response body is the output.
 
-    The request carries the call's name and arguments alongside the ids
-    identifying it. A retry resends the identical body, so an endpoint that
-    deduplicates on ``{session_id}:{call_id}`` performs a side effect once no
-    matter how often it is re-sent.
+    In ``"envelope"`` mode (default), the request carries the call's name and
+    arguments alongside the ids identifying it. A retry resends the identical
+    body, so an endpoint that deduplicates on ``{session_id}:{call_id}``
+    performs a side effect once no matter how often it is re-sent.
+
+    In ``"arguments"`` mode, the request body is the validated tool arguments
+    dictionary directly, without an envelope or call ids.
     """
 
-    def __init__(self, http_client: JsonHttpClient) -> None:
+    def __init__(
+        self,
+        http_client: JsonHttpClient,
+        request_format: Literal["envelope", "arguments"] = "envelope",
+    ) -> None:
         """Send over ``http_client``, which owns the URL and the credential."""
+        if request_format not in _VALID_REQUEST_FORMATS:
+            raise ValueError(
+                f"request_format must be one of {_VALID_REQUEST_FORMATS}, "
+                f"got {request_format!r}."
+            )
         self._http_client = http_client
+        self._request_format = request_format
 
     def call(self, request: RemoteToolCall) -> JsonValue:
         """POST one call and return the response body as the tool's output.
@@ -242,15 +383,18 @@ class JsonHttpProtocol:
                 the call rather than the endpoint failing to serve it.
             EndpointStatusError: For any other non-2xx status.
         """
+        payload: JsonValue = (
+            request.arguments
+            if self._request_format == "arguments"
+            else {
+                "name": request.name,
+                "arguments": request.arguments,
+                "call_id": request.call_id,
+                "session_id": request.session_id,
+            }
+        )
         try:
-            return self._http_client.post_json(
-                {
-                    "name": request.name,
-                    "arguments": request.arguments,
-                    "call_id": request.call_id,
-                    "session_id": request.session_id,
-                }
-            )
+            return self._http_client.post_json(payload)
         except EndpointStatusError as error:
             if self._is_tool_refusal(error.status_code):
                 raise ToolError(str(error)) from error
@@ -304,13 +448,19 @@ class EndpointEnvironment(BaseEnvironment):
         kwargs = parse_env_kwargs(
             EndpointEnvironmentKwargs, params, env_label="EndpointEnvironment"
         )
+        headers = kwargs.resolve_headers()
         client = RequestsJsonClient(
             kwargs.endpoint_url,
             kwargs.timeout_seconds,
-            kwargs.max_retries,
+            cast(int, kwargs.max_retries),
+            kwargs.max_concurrency,
+            headers=headers or None,
+        )
+        return cls(
+            params,
+            JsonHttpProtocol(client, request_format=kwargs.request_format),
             kwargs.max_concurrency,
         )
-        return cls(params, JsonHttpProtocol(client), kwargs.max_concurrency)
 
     def step(self, calls: list[tuple[str, dict[str, Any]]]) -> list[ToolResult]:
         """Execute a batch of tool calls; results are returned in input order.
