@@ -46,11 +46,11 @@ run: |
 
   pip install uv && uv pip install --system -e ".[ci_gpu]" hf_transfer
   # flash-attn >=2.8 ships flash_attn/cute (FA4) which uses cutlass without declaring
-  # it as a dependency, so pip can't pick a compatible version on its own.
+  # it as a dependency, so the installer can't pick a compatible version on its own.
   # Modal's Python was built with clang, which the image lacks, so build with gcc.
   CC=gcc CXX=g++ LDSHARED="g++ -pthread -shared" \
-    pip install flash-attn==2.8.3.post1 --no-build-isolation
-  pip install "nvidia-cutlass-dsl==4.2.1"
+    uv pip install --system --no-build-isolation flash-attn==2.8.3.post1
+  uv pip install --system "nvidia-cutlass-dsl==4.2.1"
 
   echo "Testing oumi at $(git rev-parse HEAD)"
   echo "Unit tests: ${ENABLE_OUMI_UNIT_TESTS}"
