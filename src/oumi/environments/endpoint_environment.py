@@ -22,7 +22,7 @@ import uuid
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, cast
 
 import jsonschema
 import requests
@@ -48,26 +48,9 @@ _TRANSIENT_CLIENT_STATUSES = (408, 429)
 _VALID_REQUEST_FORMATS = ("envelope", "arguments")
 _MAX_ERROR_BODY_CHARS = 500
 _ENV_VAR_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-_HEADER_NAME_RE = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")
 _RESERVED_HEADERS = frozenset(
     {"content-type", "content-length", "transfer-encoding", "host"}
 )
-
-
-def _default_max_retries(request_format: str) -> int:
-    """Return the default retry count for ``request_format``."""
-    return 0 if request_format == "arguments" else _DEFAULT_MAX_RETRIES
-
-
-def _is_valid_header_pair(header_name: str, value: str) -> bool:
-    """Return whether ``(header_name, value)`` is valid for requests/HTTP."""
-    try:
-        check_header_validity((header_name, value))
-        header_name.encode("latin-1")
-        value.encode("latin-1")
-    except (InvalidHeader, UnicodeEncodeError):
-        return False
-    return True
 
 
 def _format_status_error(response: requests.Response) -> str:
@@ -155,18 +138,8 @@ class EndpointEnvironmentKwargs(BaseParams):
     tool arguments directly as the request body.
     """
 
-    def __post_init__(self) -> None:
-        """Apply mode-dependent defaults while tracking explicit overrides."""
-        self._max_retries_explicit: bool = self.max_retries is not None
-        self._applied_default_max_retries: int | None = None
-        if not self._max_retries_explicit:
-            self._applied_default_max_retries = _default_max_retries(
-                self.request_format
-            )
-            self.max_retries = self._applied_default_max_retries
-
     def __finalize_and_validate__(self) -> None:
-        """Validate the endpoint configuration."""
+        """Finalize and validate the endpoint configuration."""
         if not self.endpoint_url:
             raise ValueError("endpoint_url is required.")
         if self.timeout_seconds <= 0:
@@ -176,15 +149,10 @@ class EndpointEnvironmentKwargs(BaseParams):
                 f"request_format must be one of {_VALID_REQUEST_FORMATS}, "
                 f"got {self.request_format!r}."
             )
-        if self.max_retries is None or (
-            not self._max_retries_explicit
-            and not isinstance(self.max_retries, bool)
-            and self.max_retries == self._applied_default_max_retries
-        ):
-            self._applied_default_max_retries = _default_max_retries(
-                self.request_format
+        if self.max_retries is None:
+            self.max_retries = (
+                0 if self.request_format == "arguments" else _DEFAULT_MAX_RETRIES
             )
-            self.max_retries = self._applied_default_max_retries
         if isinstance(self.max_retries, bool) or not isinstance(self.max_retries, int):
             raise ValueError("max_retries must be an integer.")
         if self.max_retries < 0:
@@ -195,16 +163,16 @@ class EndpointEnvironmentKwargs(BaseParams):
             raise ValueError("headers_from_env must be a mapping of str to str.")
         seen_headers: set[str] = set()
         for header_name, env_var in self.headers_from_env.items():
-            if (
-                not isinstance(header_name, str)
-                or not header_name
-                or header_name != header_name.strip()
-                or not _HEADER_NAME_RE.fullmatch(header_name)
-                or not _is_valid_header_pair(header_name, "")
-            ):
+            if not isinstance(header_name, str):
                 raise ValueError(
                     "headers_from_env contains an invalid HTTP header name."
                 )
+            try:
+                check_header_validity((header_name, ""))
+            except InvalidHeader:
+                raise ValueError(
+                    "headers_from_env contains an invalid HTTP header name."
+                ) from None
             lowered = header_name.lower()
             if lowered in _RESERVED_HEADERS:
                 raise ValueError(
@@ -235,23 +203,20 @@ class EndpointEnvironmentKwargs(BaseParams):
         resolved: dict[str, str] = {}
         for header_name, env_var in self.headers_from_env.items():
             raw_value = os.environ.get(env_var)
-            if raw_value is None:
-                missing.append((header_name, env_var))
-                continue
-            if "\r" in raw_value or "\n" in raw_value:
-                raise ValueError(
-                    f"Environment variable '{env_var}' for header '{header_name}' "
-                    "contains an invalid HTTP header value."
-                ) from None
-            value = raw_value.strip()
+            value = raw_value.strip(" \t") if raw_value is not None else ""
             if not value:
                 missing.append((header_name, env_var))
                 continue
-            if not _is_valid_header_pair(header_name, value):
+            invalid = False
+            try:
+                check_header_validity((header_name, value))
+            except InvalidHeader:
+                invalid = True
+            if invalid:
                 raise ValueError(
                     f"Environment variable '{env_var}' for header '{header_name}' "
                     "contains an invalid HTTP header value."
-                ) from None
+                )
             resolved[header_name] = value
         if missing:
             details = ", ".join(
@@ -484,11 +449,10 @@ class EndpointEnvironment(BaseEnvironment):
             EndpointEnvironmentKwargs, params, env_label="EndpointEnvironment"
         )
         headers = kwargs.resolve_headers()
-        assert kwargs.max_retries is not None
         client = RequestsJsonClient(
             kwargs.endpoint_url,
             kwargs.timeout_seconds,
-            kwargs.max_retries,
+            cast(int, kwargs.max_retries),
             kwargs.max_concurrency,
             headers=headers or None,
         )
