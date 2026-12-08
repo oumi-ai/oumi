@@ -68,7 +68,7 @@ dependencies = [
     "posthog>=7.0,<9.0",
     "pillow>=11.3,<13.1",      # Used by image datasets
     "protobuf>=6.32",
-    "pyarrow<27",
+    "pyarrow<26",                # 26 needs numpy>=2 at runtime without declaring it; numpy stays <2 for verl.
     "pycares<6.0.0",
     "pydantic>=2.11,<2.15",
     "requests>=2.31,<3.0",        # Used by deploy module (GCS upload)
