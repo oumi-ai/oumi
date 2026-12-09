@@ -473,7 +473,6 @@ class RemoteInferenceEngine(BaseInferenceEngine):
                 conversation.messages,
                 group_adjacent_same_role_turns=False,
             ),
-            "n": 1,  # Number of completions to generate for each prompt.
             **generation_params_dict,
         }
 

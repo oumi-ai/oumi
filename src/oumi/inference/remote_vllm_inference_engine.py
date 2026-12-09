@@ -105,7 +105,6 @@ class RemoteVLLMInferenceEngine(RemoteInferenceEngine):
             "temperature": generation_params.temperature,
             "frequency_penalty": generation_params.frequency_penalty,
             "presence_penalty": generation_params.presence_penalty,
-            "n": 1,  # Number of completions to generate for each prompt.
             "seed": generation_params.seed,
             "logit_bias": generation_params.logit_bias,
         }

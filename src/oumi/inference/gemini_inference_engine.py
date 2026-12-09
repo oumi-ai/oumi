@@ -61,7 +61,6 @@ class GoogleGeminiInferenceEngine(RemoteInferenceEngine):
             ),
             "max_completion_tokens": generation_params.max_new_tokens,
             "temperature": generation_params.temperature,
-            "n": 1,  # Number of completions to generate for each prompt.
         }
 
         if generation_params.top_p is not None:

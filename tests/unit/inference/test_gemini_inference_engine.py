@@ -89,7 +89,7 @@ def test_gemini_convert_conversation(gemini_engine, generation_params):
     assert api_input["max_completion_tokens"] == 100
     assert api_input["temperature"] == 0.7
     assert api_input["top_p"] == 0.9
-    assert api_input["n"] == 1
+    assert "n" not in api_input
 
 
 def test_gemini_convert_conversation_with_guided_decoding(
