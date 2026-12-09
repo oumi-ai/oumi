@@ -217,7 +217,6 @@ class GoogleVertexInferenceEngine(RemoteInferenceEngine):
             ),
             "max_completion_tokens": generation_params.max_new_tokens,
             "temperature": generation_params.temperature,
-            "n": 1,  # Number of completions to generate for each prompt.
             "seed": generation_params.seed,
             "logit_bias": generation_params.logit_bias,
         }

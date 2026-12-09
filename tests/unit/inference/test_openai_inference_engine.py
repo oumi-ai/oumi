@@ -58,6 +58,21 @@ def test_convert_conversation_omits_user_without_user_id(openai_engine):
     assert "user" not in api_input
 
 
+def test_convert_conversation_omits_n():
+    # GPT 6.2 models reject `n`, even at its default of 1.
+    engine = OpenAIInferenceEngine(
+        model_params=ModelParams(model_name="gpt-6.2-astra"),
+        remote_params=RemoteParams(api_key="test_api_key", api_url="<placeholder>"),
+    )
+    conversation = Conversation(messages=[Message(content="hi", role=Role.USER)])
+
+    api_input = engine._convert_conversation_to_api_input(
+        conversation, engine._generation_params, engine._model_params
+    )
+
+    assert "n" not in api_input
+
+
 def test_openai_init_with_custom_params():
     """Test initialization with custom parameters."""
     model_params = ModelParams(model_name="gpt-4")
