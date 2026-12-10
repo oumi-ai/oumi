@@ -111,7 +111,9 @@ def _tool_call_step_metrics(tq: Any, batch: Any) -> dict[str, float]:
         partition_id=batch.partition_id,
         select_fields=["extra_fields"],
     )
-    rows = [f for f in data["extra_fields"].tolist() if MALFORMED_CALLS_KEY in f]
+    # Indexing a non-tensor field gives a plain list; verl pops it for the stack.
+    fields = data.pop("extra_fields").tolist()
+    rows = [f for f in fields if MALFORMED_CALLS_KEY in f]
     if not rows:
         return {}
     return {

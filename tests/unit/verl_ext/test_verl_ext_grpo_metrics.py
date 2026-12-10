@@ -21,6 +21,13 @@ BATCH = SimpleNamespace(
 
 
 class _Columns(dict):
+    """Stands in for the TensorDict that verl's ``tq.kv_batch_get`` returns."""
+
+    def __getitem__(self, key):
+        # A TensorDict unwraps a non-tensor field to a plain list when indexed.
+        value = super().__getitem__(key)
+        return value.tolist() if isinstance(value, np.ndarray) else value
+
     def to_padded_tensor(self):
         return {
             k: v if k == "uid" else v.to_padded_tensor(0.0) for k, v in self.items()
@@ -30,7 +37,7 @@ class _Columns(dict):
 def _kv_batch_get(keys, partition_id, select_fields):
     if select_fields == ["extra_fields"]:
         counts = {"p_0_1": {MALFORMED_CALLS_KEY: 1, DROPPED_CALLS_KEY: 0}}
-        return {"extra_fields": np.array([counts.get(k, {}) for k in keys])}
+        return _Columns(extra_fields=np.array([counts.get(k, {}) for k in keys]))
     scores = [torch.tensor(ROWS[key][1]) for key in keys]
     return _Columns(
         uid=np.array([ROWS[key][0] for key in keys]),
@@ -118,7 +125,7 @@ def test_a_step_without_tool_counts_logs_no_tool_metrics(caplog):
     # Rows run in verl's own tool loop carry no counts.
     def kv_batch_get(keys, partition_id, select_fields):
         if select_fields == ["extra_fields"]:
-            return {"extra_fields": np.array([{} for _ in keys])}
+            return _Columns(extra_fields=np.array([{} for _ in keys]))
         return _kv_batch_get(keys, partition_id, select_fields)
 
     metrics = _step(_patched_trainer(kv_batch_get))
