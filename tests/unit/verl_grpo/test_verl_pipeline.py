@@ -86,12 +86,21 @@ def test_preprocess_runs_multi_turn_rows_in_the_tool_loop(tmp_path):
     assert TOOL_AGENT_LOOP_NAME in registered
     rows = pd.read_parquet(tmp_path / "out/train.parquet")
     assert set(rows["agent_name"]) == {TOOL_AGENT_LOOP_NAME}
+    # The sampler follows rollout.n as verl loads it, command-line overrides included.
+    config.actor_rollout_ref.rollout.n = 8
+    config.algorithm.filter_groups.max_num_gen_batches = 10
+    sampler_kwargs = config.trainer.v1.sampler.sampler_kwargs
+    assert sampler_kwargs.rollouts_per_prompt == 8
+    assert sampler_kwargs.max_num_gen_batches == 10
+    assert config.trainer.v1.sampler.sync_refill_failed_groups is True
 
 
 def test_preprocess_leaves_single_turn_runs_unregistered(tmp_path):
     config = _preprocess(_config(tmp_path))
 
     assert config.actor_rollout_ref.rollout.agent.agent_loop_config_path is None
+    assert "rollouts_per_prompt" not in config.trainer.v1.sampler.sampler_kwargs
+    assert config.trainer.v1.sampler.sync_refill_failed_groups is False
 
 
 def test_postprocess_exports_the_latest_checkpoint(tmp_path):
