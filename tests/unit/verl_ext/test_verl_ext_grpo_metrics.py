@@ -1,3 +1,4 @@
+import logging
 import types
 from types import SimpleNamespace
 
@@ -7,6 +8,13 @@ import torch
 
 from oumi_verl_ext.grpo_metrics import compute_grpo_metrics, patch_compute_metrics
 from oumi_verl_ext.tool_episode import DROPPED_CALLS_KEY, MALFORMED_CALLS_KEY
+from oumi_verl_ext.user_episode import (
+    ASSISTANT_CAP_HIT_KEY,
+    CONTEXT_EXHAUSTED_KEY,
+    SAMPLES_PER_EPISODE_KEY,
+    USER_ENDED_KEY,
+    USER_TURNS_KEY,
+)
 
 # Keys are {uid}_{session}_{index}: p_0_1 supersedes p_0_0, and pad_0_0 is padding.
 ROWS = {
@@ -18,6 +26,25 @@ ROWS = {
 BATCH = SimpleNamespace(
     keys=list(ROWS), tags=[{}, {}, {}, {"is_padding": True}], partition_id="train"
 )
+
+# u_0 to u_2 ran with the user service, and t_0 in the tool loop alone.
+USER_RUN = SimpleNamespace(
+    keys=["u_0_0", "t_0_0", "u_1_0", "u_2_0"], tags=[{}] * 4, partition_id="train"
+)
+_USER_KEYS = (
+    USER_TURNS_KEY,
+    USER_ENDED_KEY,
+    ASSISTANT_CAP_HIT_KEY,
+    SAMPLES_PER_EPISODE_KEY,
+    CONTEXT_EXHAUSTED_KEY,
+    "oumi_tool_transcript_json",
+)
+USER_RUN_FIELDS = {
+    "u_0_0": dict(zip(_USER_KEYS, (2, True, False, 1, False, "u_0 transcript"))),
+    "t_0_0": {MALFORMED_CALLS_KEY: 0, DROPPED_CALLS_KEY: 0},
+    "u_1_0": dict(zip(_USER_KEYS, (4, False, True, 3, True, "u_1 transcript"))),
+    "u_2_0": dict(zip(_USER_KEYS, (3, True, False, 2, False, "u_2 transcript"))),
+}
 
 
 class _Columns(dict):
@@ -48,6 +75,13 @@ def _kv_batch_get(keys, partition_id, select_fields):
     )
 
 
+def _user_run_kv_batch_get(keys, partition_id, select_fields):
+    if select_fields == ["extra_fields"]:
+        return _Columns(extra_fields=np.array([USER_RUN_FIELDS[k] for k in keys]))
+    # Every session reuses p_0_1's reward row for the GRPO metrics.
+    return _kv_batch_get(["p_0_1"] * len(keys), partition_id, select_fields)
+
+
 def _patched_trainer(kv_batch_get):
     class PPOTrainer:
         config = SimpleNamespace(
@@ -68,9 +102,9 @@ def _patched_trainer(kv_batch_get):
     return PPOTrainer()
 
 
-def _step(trainer) -> dict:
+def _step(trainer, batch=BATCH) -> dict:
     metrics = {}
-    trainer._compute_metrics(BATCH, metrics, {}, global_steps=1, epoch=0)
+    trainer._compute_metrics(batch, metrics, {}, global_steps=1, epoch=0)
     return metrics
 
 
@@ -131,6 +165,7 @@ def test_a_step_without_tool_counts_logs_no_tool_metrics(caplog):
     metrics = _step(_patched_trainer(kv_batch_get))
 
     assert not any("tool_calls" in key for key in metrics)
+    assert "oumi/user_turns/mean" not in metrics
     assert "Skipped" not in caplog.text
 
 
@@ -143,4 +178,25 @@ def test_a_tool_metrics_failure_keeps_the_grpo_metrics(caplog):
     metrics = _step(_patched_trainer(kv_batch_get))
 
     assert "grpo/reward_group_std/mean" in metrics
-    assert "Skipped oumi's tool-call metrics" in caplog.text
+    assert "Skipped oumi's tool-call and simulated-user metrics" in caplog.text
+
+
+def test_user_metrics_average_over_sessions_that_have_them():
+    metrics = _step(_patched_trainer(_user_run_kv_batch_get), USER_RUN)
+
+    # t_0 carries no user counts, so the means cover u_0, u_1 and u_2.
+    assert metrics["oumi/user_turns/mean"] == 3
+    assert metrics["oumi/user_ended/mean"] == pytest.approx(2 / 3)
+    assert metrics["oumi/assistant_cap_hit/mean"] == pytest.approx(1 / 3)
+    assert metrics["oumi/samples_per_episode/mean"] == 2
+    assert metrics["oumi/context_exhausted/mean"] == pytest.approx(1 / 3)
+
+
+def test_sample_transcripts_are_logged_each_step(caplog):
+    # No caplog.set_level: the root logger stays at WARNING, as verl leaves it, and
+    # the module's own default level has to let the transcripts through.
+    _step(_patched_trainer(_user_run_kv_batch_get), USER_RUN)
+
+    logged = [r.getMessage() for r in caplog.records if r.levelno == logging.INFO]
+    assert len(logged) == 2
+    assert "u_0 transcript" in logged[0] and "u_1 transcript" in logged[1]
