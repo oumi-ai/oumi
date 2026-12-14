@@ -43,11 +43,14 @@ def conversation_to_verl_row(
 ) -> dict[str, Any]:
     """Converts a serialized oumi conversation to a verl dataset row.
 
-    A conversation whose metadata has `agent_name: tool_agent` becomes a tool-agent
-    row. Any other becomes a row with the final assistant message as the ground
-    truth, run in oumi's tool agent loop when `multi_turn` is set and in verl's
-    single-turn loop otherwise. A job that names a user client in
-    `$OUMI_USER_CLIENT_CLASS` runs its multi-turn rows in oumi's user loop.
+    The row runs in:
+    - verl's `tool_agent` loop, if the conversation's metadata names it;
+    - oumi's user loop, with `multi_turn` and `$OUMI_USER_CLIENT_CLASS` set;
+    - oumi's tool loop, with `multi_turn` alone;
+    - verl's single-turn loop otherwise.
+
+    All but `tool_agent` rows take the final assistant message, if any, as the
+    ground truth.
     """
     conversation = Conversation.from_json(conversation_json)
     metadata = conversation.metadata or {}
