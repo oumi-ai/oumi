@@ -97,7 +97,8 @@ def preprocess(config: TrainingConfig, *, init_model: Path | None = None) -> Pat
         dirs_exist_ok=True,
         ignore=shutil.ignore_patterns("__pycache__"),
     )
-    # Multi-turn runs use oumi's tool loop.
+    # Multi-turn runs use oumi's tool loop, or its user loop for a job with a user
+    # client.
     if rollout.multi_turn.enable:
         rollout.agent.agent_loop_config_path = str(
             output_dir / "ext" / "oumi_verl_ext" / "agent_loops.yaml"
