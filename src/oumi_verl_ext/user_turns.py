@@ -36,7 +36,7 @@ from verl.experimental.agent_loop.tool_agent_loop import (  # pyright: ignore[re
     AgentData,
 )
 
-from oumi_verl_ext.tool_agent_loop import OumiToolAgentLoop
+from oumi_verl_ext.multistep_agent_loop import OumiMultiStepAgentLoop
 from oumi_verl_ext.tool_episode import judge_transcript
 from oumi_verl_ext.user_episode import (
     ASSISTANT_CAP_HIT_KEY,
@@ -57,7 +57,7 @@ def _loop_settings() -> dict[str, Any]:
     return load_user_client().loop_settings()
 
 
-class OumiUserAgentLoop(OumiToolAgentLoop):
+class OumiUserAgentLoop(OumiMultiStepAgentLoop):
     """oumi's tool loop, with the job's user client answering each reply.
 
     It shares the tool loop's tools and parser but runs the episode itself, so it

@@ -15,7 +15,7 @@ from oumi.core.configs import (
 )
 from oumi.core.types.conversation import ContentItem, Conversation, Message, Role, Type
 from oumi.verl_grpo.data import conversation_to_verl_row, write_verl_parquet
-from oumi_verl_ext.tool_episode import TOOL_AGENT_LOOP_NAME
+from oumi_verl_ext.tool_episode import MULTISTEP_AGENT_LOOP_NAME
 from oumi_verl_ext.user_episode import USER_AGENT_LOOP_NAME, USER_CLIENT_CLASS_ENV
 
 
@@ -96,7 +96,7 @@ def test_tool_agent_row():
     assert row["extra_info"]["tools_kwargs"] == tools_kwargs
 
 
-def test_multi_turn_routes_rows_to_the_tool_loop_unless_they_name_tool_agent():
+def test_multi_turn_routes_rows_to_the_multistep_loop_unless_they_name_tool_agent():
     plain = Conversation(
         messages=[
             Message(role=Role.USER, content="Pick one."),
@@ -113,7 +113,7 @@ def test_multi_turn_routes_rows_to_the_tool_loop_unless_they_name_tool_agent():
             multi_turn=True,
         )["agent_name"]
 
-    assert agent(plain) == TOOL_AGENT_LOOP_NAME
+    assert agent(plain) == MULTISTEP_AGENT_LOOP_NAME
     assert agent(_tool_conversation()) == "tool_agent"
 
 
