@@ -16,7 +16,7 @@ from oumi.core.configs import (
 from oumi.core.types.conversation import ContentItem, Conversation, Message, Role, Type
 from oumi.verl_grpo.data import conversation_to_verl_row, write_verl_parquet
 from oumi_verl_ext.tool_episode import MULTISTEP_AGENT_LOOP_NAME
-from oumi_verl_ext.user_episode import USER_AGENT_LOOP_NAME, USER_CLIENT_CLASS_ENV
+from oumi_verl_ext.user_episode import MULTITURN_AGENT_LOOP_NAME, USER_CLIENT_CLASS_ENV
 
 
 def _row(conversation: Conversation) -> dict:
@@ -117,7 +117,7 @@ def test_multi_turn_routes_rows_to_the_multistep_loop_unless_they_name_tool_agen
     assert agent(_tool_conversation()) == "tool_agent"
 
 
-def test_a_user_client_routes_multi_turn_rows_to_the_user_loop(monkeypatch):
+def test_a_user_client_routes_multi_turn_rows_to_the_multiturn_loop(monkeypatch):
     monkeypatch.setenv(USER_CLIENT_CLASS_ENV, "client.Client")
     plain = Conversation(
         messages=[
@@ -135,7 +135,7 @@ def test_a_user_client_routes_multi_turn_rows_to_the_user_loop(monkeypatch):
             multi_turn=multi_turn,
         )["agent_name"]
 
-    assert agent(multi_turn=True) == USER_AGENT_LOOP_NAME
+    assert agent(multi_turn=True) == MULTITURN_AGENT_LOOP_NAME
     assert agent(multi_turn=False) == "single_turn_agent"
 
 

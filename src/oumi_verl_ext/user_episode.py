@@ -12,11 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Simulated-user turns in a verl tool episode, in the stdlib so CI runs it.
+"""Simulated-user turns for oumi's multi-turn agent loop, in the stdlib so CI runs it.
 
 The job names a user client class in ``$OUMI_USER_CLIENT_CLASS``, as
-``module.Class`` on the rollout workers' import path. oumi's user loop builds it
-once per process, with no arguments, and asks it for the run's loop settings and
+``module.Class`` on the rollout workers' import path. The multi-turn loop builds
+it once per process, with no arguments, and asks it for the run's loop settings and
 for each user message.
 """
 
@@ -26,7 +26,7 @@ import os
 from typing import Any, Final, Protocol
 
 USER_CLIENT_CLASS_ENV: Final = "OUMI_USER_CLIENT_CLASS"
-USER_AGENT_LOOP_NAME: Final = "oumi_user_agent"
+MULTITURN_AGENT_LOOP_NAME: Final = "oumi_multiturn_agent"
 
 USER_TURNS_KEY: Final = "oumi_user_turns"
 USER_ENDED_KEY: Final = "oumi_user_ended"
@@ -36,7 +36,7 @@ CONTEXT_EXHAUSTED_KEY: Final = "oumi_context_exhausted"
 
 
 class UserClient(Protocol):
-    """Plays the user for oumi's user loop. Called from worker threads, concurrently."""
+    """Plays the user for the multi-turn loop, called concurrently from threads."""
 
     def loop_settings(self) -> dict[str, Any]:
         """The run's settings, which the loop reads once per process.

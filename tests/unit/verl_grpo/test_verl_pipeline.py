@@ -8,7 +8,7 @@ from omegaconf import OmegaConf
 
 from oumi.verl_grpo.pipeline import main
 from oumi_verl_ext.tool_episode import MULTISTEP_AGENT_LOOP_NAME
-from oumi_verl_ext.user_episode import USER_AGENT_LOOP_NAME
+from oumi_verl_ext.user_episode import MULTITURN_AGENT_LOOP_NAME
 
 
 def _config(tmp_path: Path, multi_turn: bool = False) -> Path:
@@ -84,7 +84,7 @@ def test_preprocess_runs_multi_turn_rows_in_the_multistep_loop(tmp_path):
     path = Path(config.actor_rollout_ref.rollout.agent.agent_loop_config_path)
     assert path == tmp_path / "out/ext/oumi_verl_ext/agent_loops.yaml"
     registered = {loop["name"] for loop in yaml.safe_load(path.read_text())}
-    assert {MULTISTEP_AGENT_LOOP_NAME, USER_AGENT_LOOP_NAME} <= registered
+    assert {MULTISTEP_AGENT_LOOP_NAME, MULTITURN_AGENT_LOOP_NAME} <= registered
     rows = pd.read_parquet(tmp_path / "out/train.parquet")
     assert set(rows["agent_name"]) == {MULTISTEP_AGENT_LOOP_NAME}
 
