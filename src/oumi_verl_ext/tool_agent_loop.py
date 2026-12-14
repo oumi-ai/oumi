@@ -19,7 +19,6 @@ library and ``oumi_verl_ext``.
 """
 
 import json
-import os
 from typing import Any
 
 from verl.experimental.agent_loop.agent_loop import (  # pyright: ignore[reportMissingImports]
@@ -39,8 +38,6 @@ from oumi_verl_ext.tool_episode import (
     stopped_by_turn_limit,
 )
 from oumi_verl_ext.tool_schemas import with_full_schemas
-from oumi_verl_ext.user_episode import USER_CLIENT_CLASS_ENV
-from oumi_verl_ext.user_turns import run_user_episode
 
 
 class OumiToolAgentLoop(ToolAgentLoop):
@@ -49,7 +46,6 @@ class OumiToolAgentLoop(ToolAgentLoop):
     It also counts the calls verl skips without a metric: malformed and dropped,
     and flags an episode that ends at max_assistant_turns with calls left unrun.
     verl builds one loop per trajectory, so the instance state is per trajectory.
-    A run that names a user client runs a simulated-user episode instead.
     """
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -59,14 +55,8 @@ class OumiToolAgentLoop(ToolAgentLoop):
             self.tool_schemas, self.rollout_config.multi_turn.get("tool_config_path")
         )
 
-    async def run(
-        self, sampling_params: dict[str, Any], **kwargs
-    ) -> AgentLoopOutput | list[AgentLoopOutput]:
-        """Runs verl's episode, then adds the judge's transcript, tools and counts.
-
-        A run that names a user client returns a simulated-user episode's samples
-        instead.
-        """
+    async def run(self, sampling_params: dict[str, Any], **kwargs) -> AgentLoopOutput:
+        """Runs verl's episode, then adds the judge's transcript, tools and counts."""
         self._messages: list[dict[str, Any]] = []
         self._unparsed_turn_text: str | None = None
         self._malformed_calls = self._dropped_calls = 0
@@ -75,8 +65,6 @@ class OumiToolAgentLoop(ToolAgentLoop):
         # without it back as None, and verl's _call_tool would call .get on it.
         if kwargs.get("tools_kwargs") is None:
             kwargs["tools_kwargs"] = {}
-        if os.environ.get(USER_CLIENT_CLASS_ENV):
-            return await run_user_episode(self, sampling_params, **kwargs)
         output = await super().run(sampling_params, **kwargs)
         transcript = judge_transcript(
             self._messages,
