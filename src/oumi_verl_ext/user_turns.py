@@ -37,7 +37,6 @@ from verl.experimental.agent_loop.tool_agent_loop import (  # pyright: ignore[re
 )
 
 from oumi_verl_ext.tool_agent_loop import OumiToolAgentLoop
-from oumi_verl_ext.tool_episode import judge_transcript
 from oumi_verl_ext.user_episode import (
     ASSISTANT_CAP_HIT_KEY,
     CONTEXT_EXHAUSTED_KEY,
@@ -60,8 +59,8 @@ def _loop_settings() -> dict[str, Any]:
 class OumiUserAgentLoop(OumiToolAgentLoop):
     """oumi's tool loop, with the job's user client answering each reply.
 
-    It shares the tool loop's tools and parser but runs the episode itself, so it
-    can return several samples.
+    It shares the tool loop's tools, parser and judge fields but runs the episode
+    itself, so it can return several samples.
     """
 
     async def run(
@@ -248,10 +247,7 @@ class OumiUserAgentLoop(OumiToolAgentLoop):
         # episode's own fields win.
         samples[-1].extra_fields = agent_data.extra_fields | samples[-1].extra_fields
         samples[-1].extra_fields |= {
-            "oumi_tool_transcript_json": json.dumps(
-                judge_transcript(messages, None, self.tokenizer.all_special_tokens)
-            ),
-            "oumi_tool_schemas_json": json.dumps(self.tool_schemas),
+            **self._judge_fields(messages, None),
             USER_TURNS_KEY: user_turns,
             USER_ENDED_KEY: user_ended,
             ASSISTANT_CAP_HIT_KEY: cap_hit,
