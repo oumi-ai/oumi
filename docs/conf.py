@@ -205,12 +205,11 @@ extlinks = {
 
 # -- SEO ---------------------------------------------------------------------
 # The docs are served at oumi.ai/docs/en/<version>/ (oumi-ai/web copies the
-# build into public/docs). Each build points at its own URL: the nightly build
-# is "latest", a release build sets OUMI_VERSION (the same variable the version
-# switcher reads above).
+# build into public/docs). Every version points canonical at latest so search
+# engines rank one URL per page instead of splitting it across versions.
 
 # Emits <link rel="canonical"> on every page and is the base URL for the sitemap.
-html_baseurl = f"https://oumi.ai/docs/en/{os.environ.get('OUMI_VERSION', 'latest')}/"
+html_baseurl = "https://oumi.ai/docs/en/latest/"
 
 # sphinxext-opengraph: og:* tags, plus a <meta name="description"> built from
 # each page's first paragraph (ogp_enable_meta_description, on by default).
