@@ -17,7 +17,7 @@
 from collections.abc import Collection
 from typing import Any, Final
 
-TOOL_AGENT_LOOP_NAME: Final = "oumi_tool_agent"
+MULTISTEP_AGENT_LOOP_NAME: Final = "oumi_multistep_agent"
 MALFORMED_CALLS_KEY: Final = "oumi_tool_calls_malformed"
 DROPPED_CALLS_KEY: Final = "oumi_tool_calls_dropped"
 

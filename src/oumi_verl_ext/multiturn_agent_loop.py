@@ -12,7 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""oumi's verl tool loop with a simulated user taking turns.
+"""oumi's multi-turn agent loop: the model holds a conversation with a simulated user.
+
+After each reply without a tool call, the job's user client writes the next user
+message, until the user ends the conversation or a turn limit is reached. Within
+each assistant turn the model calls tools as in the multi-step loop.
 
 The episode copies the turn rules of the evaluation it trains for. It renders the
 whole conversation before each assistant turn and keeps one verl sample while each
@@ -36,7 +40,7 @@ from verl.experimental.agent_loop.tool_agent_loop import (  # pyright: ignore[re
     AgentData,
 )
 
-from oumi_verl_ext.tool_agent_loop import OumiToolAgentLoop
+from oumi_verl_ext.multistep_agent_loop import OumiMultiStepAgentLoop
 from oumi_verl_ext.user_episode import (
     ASSISTANT_CAP_HIT_KEY,
     CONTEXT_EXHAUSTED_KEY,
@@ -56,11 +60,11 @@ def _loop_settings() -> dict[str, Any]:
     return load_user_client().loop_settings()
 
 
-class OumiUserAgentLoop(OumiToolAgentLoop):
-    """oumi's tool loop, with the job's user client answering each reply.
+class OumiMultiTurnAgentLoop(OumiMultiStepAgentLoop):
+    """The multi-step loop, with the job's user client answering each final reply.
 
-    It shares the tool loop's tools, parser and judge fields but runs the episode
-    itself, so it can return several samples.
+    It shares the multi-step loop's tools, parser and judge fields but runs the
+    episode itself, so it can return several samples.
     """
 
     async def run(
@@ -98,7 +102,7 @@ class OumiUserAgentLoop(OumiToolAgentLoop):
             mm_processor_kwargs=None,
             metrics={},
             request_id=uuid4().hex,
-            # As in the tool loop, parquet can read a row's tools_kwargs as None.
+            # As in the multi-step loop, parquet can read a row's tools_kwargs as None.
             tools_kwargs=kwargs.get("tools_kwargs") or {},
         )
         # As verl's loop does, so a model that doesn't end its turn after a call

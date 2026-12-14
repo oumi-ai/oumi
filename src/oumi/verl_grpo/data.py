@@ -27,8 +27,8 @@ from oumi.core.tokenizers import BaseTokenizer
 from oumi.core.types.conversation import Conversation, Message, Role
 from oumi.utils.conversation_utils import create_list_of_message_json_dicts
 from oumi.utils.grpo_utils import extract_prompt_images_completion_from_conversation
-from oumi_verl_ext.tool_episode import TOOL_AGENT_LOOP_NAME
-from oumi_verl_ext.user_episode import USER_AGENT_LOOP_NAME, USER_CLIENT_CLASS_ENV
+from oumi_verl_ext.tool_episode import MULTISTEP_AGENT_LOOP_NAME
+from oumi_verl_ext.user_episode import MULTITURN_AGENT_LOOP_NAME, USER_CLIENT_CLASS_ENV
 
 _CONVERSATION_COLUMN: Final = "conversation_json"
 
@@ -45,8 +45,8 @@ def conversation_to_verl_row(
 
     The row runs in:
     - verl's `tool_agent` loop, if the conversation's metadata names it;
-    - oumi's user loop, with `multi_turn` and `$OUMI_USER_CLIENT_CLASS` set;
-    - oumi's tool loop, with `multi_turn` alone;
+    - oumi's multi-turn loop, with `multi_turn` and `$OUMI_USER_CLIENT_CLASS` set;
+    - oumi's multi-step loop, with `multi_turn` alone;
     - verl's single-turn loop otherwise.
 
     All but `tool_agent` rows take the final assistant message, if any, as the
@@ -82,9 +82,9 @@ def conversation_to_verl_row(
         if not multi_turn:
             agent_name = "single_turn_agent"
         elif os.environ.get(USER_CLIENT_CLASS_ENV):
-            agent_name = USER_AGENT_LOOP_NAME
+            agent_name = MULTITURN_AGENT_LOOP_NAME
         else:
-            agent_name = TOOL_AGENT_LOOP_NAME
+            agent_name = MULTISTEP_AGENT_LOOP_NAME
         ability = "math"
         extra_info |= {"answer": ground_truth, "metadata": json.dumps(metadata)}
     # The platform's reward reads the prompt from here.
@@ -142,7 +142,7 @@ def write_verl_parquet(
         split: The split to write.
         tokenizer: The tokenizer used to build the datasets, if any.
         output_path: Where to write the parquet file.
-        multi_turn: Whether conversation rows run in oumi's tool agent loop.
+        multi_turn: Whether conversation rows run in an oumi agent loop, with tools.
 
     Returns:
         The number of rows written.

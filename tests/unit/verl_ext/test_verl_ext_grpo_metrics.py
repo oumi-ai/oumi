@@ -27,7 +27,7 @@ BATCH = SimpleNamespace(
     keys=list(ROWS), tags=[{}, {}, {}, {"is_padding": True}], partition_id="train"
 )
 
-# u_0 to u_2 ran with the user service, and t_0 in the tool loop alone.
+# u_0 to u_2 ran in the multi-turn loop, and t_0 in the multi-step loop.
 USER_RUN = SimpleNamespace(
     keys=["u_0_0", "t_0_0", "u_1_0", "u_2_0"], tags=[{}] * 4, partition_id="train"
 )
