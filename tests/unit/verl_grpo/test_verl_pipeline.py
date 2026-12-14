@@ -7,8 +7,8 @@ import yaml
 from omegaconf import OmegaConf
 
 from oumi.verl_grpo.pipeline import main
-from oumi_verl_ext.tool_episode import TOOL_AGENT_LOOP_NAME
-from oumi_verl_ext.user_episode import USER_AGENT_LOOP_NAME
+from oumi_verl_ext.tool_episode import MULTISTEP_AGENT_LOOP_NAME
+from oumi_verl_ext.user_episode import MULTITURN_AGENT_LOOP_NAME
 
 
 def _config(tmp_path: Path, multi_turn: bool = False) -> Path:
@@ -78,15 +78,15 @@ def _preprocess(config_path: Path):
     return OmegaConf.load(config_path.parent / "out" / "verl_config.yaml")
 
 
-def test_preprocess_runs_multi_turn_rows_in_the_tool_loop(tmp_path):
+def test_preprocess_runs_multi_turn_rows_in_the_multistep_loop(tmp_path):
     config = _preprocess(_config(tmp_path, multi_turn=True))
 
     path = Path(config.actor_rollout_ref.rollout.agent.agent_loop_config_path)
     assert path == tmp_path / "out/ext/oumi_verl_ext/agent_loops.yaml"
     registered = {loop["name"] for loop in yaml.safe_load(path.read_text())}
-    assert {TOOL_AGENT_LOOP_NAME, USER_AGENT_LOOP_NAME} <= registered
+    assert {MULTISTEP_AGENT_LOOP_NAME, MULTITURN_AGENT_LOOP_NAME} <= registered
     rows = pd.read_parquet(tmp_path / "out/train.parquet")
-    assert set(rows["agent_name"]) == {TOOL_AGENT_LOOP_NAME}
+    assert set(rows["agent_name"]) == {MULTISTEP_AGENT_LOOP_NAME}
 
 
 def test_preprocess_leaves_single_turn_runs_unregistered(tmp_path):

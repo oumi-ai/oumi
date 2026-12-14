@@ -63,7 +63,7 @@ user_guides/infer/infer
 user_guides/deploy
 user_guides/evaluate/evaluate
 user_guides/analyze/analyze
-user_guides/judge/judge
+LLM Judge <user_guides/judge/judge>
 user_guides/launch/launch
 user_guides/synth
 user_guides/tune
