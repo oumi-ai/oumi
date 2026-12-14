@@ -483,6 +483,65 @@ training:
       train_batch_size: 128
 ```
 
+(verl-agent-loops)=
+### Tool calling and simulated users
+
+Oumi OSS's verl 0.9.1 pipeline, {gh}`src/oumi/verl_grpo/pipeline.py`, can train a model that calls tools, either on its own or in a conversation with a simulated user. A run has three steps:
+
+```bash
+python -m oumi.verl_grpo.pipeline preprocess -c train.yaml
+# Then run the verl command that preprocess prints, in an environment with verl 0.9.1.
+python -m oumi.verl_grpo.pipeline postprocess -c train.yaml --verl-python /path/to/verl/python
+```
+
+Set `actor_rollout_ref.rollout.multi_turn.enable: true` in `training.verl_config_overrides` to turn on tool calls, and point `multi_turn.tool_config_path` at a verl tool config, such as the {gh}`NL2SQL example's <configs/examples/grpo_verl_nl2sql/verl_tool_config.yaml>`. Each conversation row then runs in one of the two agent loops that Oumi OSS registers with verl, in {gh}`src/oumi_verl_ext/agent_loops.yaml`:
+
+| Loop | verl agent name | An episode | Runs when |
+|---|---|---|---|
+| Multi-step | `oumi_multistep_agent` | The model answers one user message, calling tools over as many steps as it needs. The episode ends at the model's first reply without a tool call. | `multi_turn.enable` is true. |
+| Multi-turn | `oumi_multiturn_agent` | The model holds a conversation with a simulated user. After each reply without a tool call, the user writes the next message, until the user ends the conversation or a limit is reached. Within each turn the model calls tools as in the multi-step loop. | `multi_turn.enable` is true and `$OUMI_USER_CLIENT_CLASS` names a user client. |
+
+`multi_turn.max_assistant_turns` caps the model's tool-calling replies in each turn, in both loops.
+
+```{note}
+A row whose metadata sets `agent_name: tool_agent` runs in verl's own tool loop instead, as in the {gh}`NL2SQL example <configs/examples/grpo_verl_nl2sql/README.md>`.
+```
+
+#### Simulated users
+
+The multi-turn loop asks a user client for each user message. Write a class with a constructor that takes no arguments and the two methods of the `UserClient` protocol in {gh}`src/oumi_verl_ext/user_episode.py`:
+
+- `loop_settings()` returns the run's limits. `max_user_turns` caps the user's messages, counting the opening one. `max_tokens_per_turn` caps each reply the model generates. `turn_limit_text` replaces a reply that still calls tools when `max_assistant_turns` is reached, and the conversation passes to the user.
+- `next_user_turn(session_id=..., messages=..., metadata=...)` returns the user's next message, or `None` to end the conversation. `messages` is the conversation so far, with the model's reasoning removed, and `metadata` is the row's metadata.
+
+````{dropdown} Example user client
+```python
+class FollowUpUser:
+    """Asks the model to check its work until it gives a final answer."""
+
+    def loop_settings(self):
+        return {
+            "max_user_turns": 3,
+            "max_tokens_per_turn": 1024,
+            "turn_limit_text": "I could not finish within the tool-call limit.",
+        }
+
+    def next_user_turn(self, *, session_id, messages, metadata):
+        if "FINAL ANSWER" in messages[-1]["content"]:
+            return None
+        return "Can you double-check that answer?"
+```
+````
+
+Set `OUMI_USER_CLIENT_CLASS` to `module.Class` when you run `preprocess`, which routes rows by it, and in the environment of verl's rollout workers, which import the class. Each worker builds one client and calls it from several threads at once, so the client must be thread-safe.
+
+A multi-turn run also needs:
+
+- verl's V1 trainer in sync mode, which is the pipeline's default.
+- `actor_rollout_ref.rollout.prompt_length` large enough to hold a whole conversation: at least `data.max_prompt_length` plus `actor_rollout_ref.rollout.response_length`.
+
+A conversation can become several verl samples, for example when the chat template drops the model's earlier reasoning from the prompt. They share the conversation's reward.
+
 ## Next Steps
 
 - Explore {doc}`configuration options </user_guides/train/configuration>`
