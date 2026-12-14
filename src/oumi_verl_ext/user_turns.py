@@ -37,6 +37,11 @@ from verl.experimental.agent_loop.tool_agent_loop import (  # pyright: ignore[re
 )
 
 from oumi_verl_ext.tool_agent_loop import OumiToolAgentLoop
+from oumi_verl_ext.tool_episode import (
+    DROPPED_CALLS_KEY,
+    MALFORMED_CALLS_KEY,
+    call_problems,
+)
 from oumi_verl_ext.user_episode import (
     ASSISTANT_CAP_HIT_KEY,
     CONTEXT_EXHAUSTED_KEY,
@@ -153,7 +158,7 @@ class OumiUserAgentLoop(OumiToolAgentLoop):
             )
         samples = [new_sample(opening)]
         user_turns = sum(message["role"] == "user" for message in messages)
-        assistant_turns = 0
+        assistant_turns = malformed_calls = dropped_calls = 0
         user_ended = cap_hit = context_exhausted = False
         while True:
             sample = samples[-1]
@@ -186,6 +191,16 @@ class OumiUserAgentLoop(OumiToolAgentLoop):
             calls = agent_data.tool_calls
             # The limit sent, since the sample's room can be below the per-turn cap.
             cut_off = len(output.token_ids) >= max_tokens
+            # A call cut short by the limit doesn't count as malformed.
+            if not cut_off:
+                malformed, dropped = call_problems(
+                    self.tokenizer.decode(output.token_ids),
+                    getattr(self.tool_parser, "tool_call_start_token", None),
+                    len(calls),
+                    self.max_parallel_calls,
+                )
+                malformed_calls += malformed
+                dropped_calls += dropped
             if calls and (not self.tools or cut_off):
                 break
             if calls and not (
@@ -248,6 +263,8 @@ class OumiUserAgentLoop(OumiToolAgentLoop):
         samples[-1].extra_fields = agent_data.extra_fields | samples[-1].extra_fields
         samples[-1].extra_fields |= {
             **self._judge_fields(messages, None),
+            MALFORMED_CALLS_KEY: malformed_calls,
+            DROPPED_CALLS_KEY: dropped_calls,
             USER_TURNS_KEY: user_turns,
             USER_ENDED_KEY: user_ended,
             ASSISTANT_CAP_HIT_KEY: cap_hit,
