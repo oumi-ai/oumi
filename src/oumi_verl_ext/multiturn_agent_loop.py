@@ -43,6 +43,11 @@ from verl.experimental.agent_loop.tool_agent_loop import (  # pyright: ignore[re
 )
 
 from oumi_verl_ext.multistep_agent_loop import OumiMultiStepAgentLoop
+from oumi_verl_ext.tool_episode import (
+    DROPPED_CALLS_KEY,
+    MALFORMED_CALLS_KEY,
+    call_problems,
+)
 from oumi_verl_ext.user_episode import (
     ASSISTANT_CAP_HIT_KEY,
     CONTEXT_EXHAUSTED_KEY,
@@ -95,6 +100,8 @@ class _Episode:
     user_turns: int
     assistant_turns: int = 0
     cap_hit: bool = False
+    malformed_calls: int = 0
+    dropped_calls: int = 0
 
 
 def _new_sample(prompt_ids: list[int]) -> AgentLoopOutput:
@@ -214,6 +221,8 @@ class OumiMultiTurnAgentLoop(OumiMultiStepAgentLoop):
         samples[-1].extra_fields = data.extra_fields | samples[-1].extra_fields
         samples[-1].extra_fields |= {
             **self._judge_fields(data.messages, None),
+            MALFORMED_CALLS_KEY: episode.malformed_calls,
+            DROPPED_CALLS_KEY: episode.dropped_calls,
             USER_TURNS_KEY: episode.user_turns,
             USER_ENDED_KEY: end is _End.USER_ENDED,
             ASSISTANT_CAP_HIT_KEY: episode.cap_hit,
@@ -254,10 +263,20 @@ class OumiMultiTurnAgentLoop(OumiMultiStepAgentLoop):
             content = content.replace(token, "")
         data.messages.append(self._build_assistant_message(content, data))
 
-        if not data.tool_calls:
-            return _Step.INTERACTING
         # The limit sent, since the sample's room can be below the per-turn cap.
         cut_off = len(output.token_ids) >= max_tokens
+        # A call cut short by the limit doesn't count as malformed.
+        if not cut_off:
+            malformed, dropped = call_problems(
+                self.tokenizer.decode(output.token_ids),
+                getattr(self.tool_parser, "tool_call_start_token", None),
+                len(data.tool_calls),
+                self.max_parallel_calls,
+            )
+            episode.malformed_calls += malformed
+            episode.dropped_calls += dropped
+        if not data.tool_calls:
+            return _Step.INTERACTING
         if not self.tools or cut_off:
             return _End.UNRUNNABLE_CALLS
         if (
