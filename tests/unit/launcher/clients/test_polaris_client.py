@@ -1,3 +1,4 @@
+import logging
 import subprocess
 import tempfile
 from pathlib import Path
@@ -8,8 +9,10 @@ import pytest
 
 from oumi.core.launcher import JobState, JobStatus
 from oumi.launcher.clients.polaris_client import PolarisClient
+from oumi.utils.logging import logger
 
 _CTRL_PATH: str = "-S ~/.ssh/control-%h-%p-%r"
+_SSH_CMD = f"ssh {_CTRL_PATH} user@polaris.alcf.anl.gov"
 
 
 #
@@ -44,18 +47,24 @@ def mock_subprocess():
         yield sp
 
 
+@pytest.fixture
+def oumi_logs(caplog):
+    """Captures the formatted oumi logs, with tracebacks, at every level."""
+    # The oumi logger does not propagate, so caplog does not see it by default.
+    logger.addHandler(caplog.handler)
+    with caplog.at_level(logging.DEBUG, logger=logger.name):
+        yield caplog
+    logger.removeHandler(caplog.handler)
+
+
 def _get_test_data(file_name: str) -> str:
     data_path = Path(__file__).parent / "data" / file_name
     with open(data_path) as f:
         return f.read()
 
 
-def _run_commands_template(commands: list[str]) -> str:
-    user = "user"
-    ctrl_path = "-S ~/.ssh/control-%h-%p-%r"
-    ssh_cmd = f"ssh {ctrl_path} {user}@polaris.alcf.anl.gov  << 'EOF'"
-    eof_suffix = "EOF"
-    return "\n".join([ssh_cmd, *commands, eof_suffix])
+def _stdin(commands: list[str]) -> bytes:
+    return "".join(f"{command}\n" for command in commands).encode("utf-8")
 
 
 #
@@ -181,7 +190,8 @@ def test_polaris_client_submit_job_debug(mock_subprocess):
                 timeout=10,
             ),
             call(
-                _run_commands_template(
+                _SSH_CMD,
+                input=_stdin(
                     [
                         "cd work_dir",
                         "qsub -l select=2:system=polaris -q debug  ./job.sh",
@@ -221,7 +231,8 @@ def test_polaris_client_submit_job_demand(mock_subprocess, mock_auth):
                 timeout=10,
             ),
             call(
-                _run_commands_template(
+                _SSH_CMD,
+                input=_stdin(
                     [
                         "cd work_dir",
                         "qsub -l select=2:system=polaris -q demand  ./job.sh",
@@ -261,7 +272,8 @@ def test_polaris_client_submit_job_preemptable(mock_subprocess, mock_auth):
                 timeout=10,
             ),
             call(
-                _run_commands_template(
+                _SSH_CMD,
+                input=_stdin(
                     [
                         "cd work_dir",
                         "qsub -l select=2:system=polaris -q preemptable  ./job.sh",
@@ -301,7 +313,8 @@ def test_polaris_client_submit_job_debug_name(mock_subprocess, mock_auth):
                 timeout=10,
             ),
             call(
-                _run_commands_template(
+                _SSH_CMD,
+                input=_stdin(
                     [
                         "cd work_dir",
                         "qsub -l select=2:system=polaris -q debug -N somename ./job.sh",
@@ -341,7 +354,8 @@ def test_polaris_client_submit_job_debug_scaling(mock_subprocess):
                 timeout=10,
             ),
             call(
-                _run_commands_template(
+                _SSH_CMD,
+                input=_stdin(
                     [
                         "cd work_dir",
                         "qsub -l select=2:system=polaris -q debug-scaling  ./job.sh",
@@ -381,7 +395,8 @@ def test_polaris_client_submit_job_prod(mock_subprocess):
                 timeout=10,
             ),
             call(
-                _run_commands_template(
+                _SSH_CMD,
+                input=_stdin(
                     [
                         "cd work_dir",
                         "qsub -l select=2:system=polaris -q prod  ./job.sh",
@@ -421,7 +436,8 @@ def test_polaris_client_submit_job_invalid_job_format(mock_subprocess):
                 timeout=10,
             ),
             call(
-                _run_commands_template(
+                _SSH_CMD,
+                input=_stdin(
                     [
                         "cd work_dir",
                         "qsub -l select=2:system=polaris -q prod  ./job.sh",
@@ -470,7 +486,8 @@ def test_polaris_client_submit_job_error(mock_subprocess, mock_auth):
                 timeout=10,
             ),
             call(
-                _run_commands_template(
+                _SSH_CMD,
+                input=_stdin(
                     [
                         "cd work_dir",
                         "qsub -l select=2:system=polaris -q prod  ./job.sh",
@@ -509,7 +526,8 @@ def test_polaris_client_submit_job_retry_auth(mock_auth, mock_subprocess, mock_p
                 timeout=10,
             ),
             call(
-                _run_commands_template(
+                _SSH_CMD,
+                input=_stdin(
                     [
                         "cd work_dir",
                         "qsub -l select=2:system=polaris -q prod  ./job.sh",
@@ -534,7 +552,8 @@ def test_polaris_client_list_jobs_success_debug(mock_subprocess, mock_auth):
     client = PolarisClient("user")
     job_list = client.list_jobs(client.SupportedQueues.DEBUG)
     mock_subprocess.run.assert_called_with(
-        _run_commands_template(["qstat -s -x -w -u user"]),
+        _SSH_CMD,
+        input=_stdin(["qstat -s -x -w -u user"]),
         shell=True,
         capture_output=True,
         timeout=180,
@@ -570,7 +589,8 @@ def test_polaris_client_list_jobs_success_debug_scaling(mock_subprocess, mock_au
     client = PolarisClient("user")
     job_list = client.list_jobs(client.SupportedQueues.DEBUG_SCALING)
     mock_subprocess.run.assert_called_with(
-        _run_commands_template(["qstat -s -x -w -u user"]),
+        _SSH_CMD,
+        input=_stdin(["qstat -s -x -w -u user"]),
         shell=True,
         capture_output=True,
         timeout=180,
@@ -593,7 +613,8 @@ def test_polaris_client_list_jobs_success_prod(mock_subprocess, mock_auth):
     client = PolarisClient("user")
     job_list = client.list_jobs(client.SupportedQueues.PROD)
     mock_subprocess.run.assert_called_with(
-        _run_commands_template(["qstat -s -x -w -u user"]),
+        _SSH_CMD,
+        input=_stdin(["qstat -s -x -w -u user"]),
         shell=True,
         capture_output=True,
         timeout=180,
@@ -620,7 +641,8 @@ def test_polaris_client_list_jobs_handles_empty_string(mock_subprocess, mock_aut
     client = PolarisClient("user")
     job_list = client.list_jobs(client.SupportedQueues.DEBUG)
     mock_subprocess.run.assert_called_with(
-        _run_commands_template(["qstat -s -x -w -u user"]),
+        _SSH_CMD,
+        input=_stdin(["qstat -s -x -w -u user"]),
         shell=True,
         capture_output=True,
         timeout=180,
@@ -651,7 +673,8 @@ def test_polaris_client_list_jobs_failure(mock_subprocess, mock_auth):
         client = PolarisClient("user")
         _ = client.list_jobs(client.SupportedQueues.DEBUG)
     mock_subprocess.run.assert_called_with(
-        _run_commands_template(["qstat -s -x -w -u user"]),
+        _SSH_CMD,
+        input=_stdin(["qstat -s -x -w -u user"]),
         shell=True,
         capture_output=True,
         timeout=180,
@@ -668,7 +691,8 @@ def test_polaris_client_get_job_success(mock_subprocess, mock_auth):
     client = PolarisClient("user")
     job_status = client.get_job("2017652", client.SupportedQueues.DEBUG)
     mock_subprocess.run.assert_called_with(
-        _run_commands_template(["qstat -s -x -w -u user"]),
+        _SSH_CMD,
+        input=_stdin(["qstat -s -x -w -u user"]),
         shell=True,
         capture_output=True,
         timeout=180,
@@ -705,7 +729,8 @@ def test_polaris_client_get_job_not_found(mock_subprocess, mock_auth):
     client = PolarisClient("user")
     job_status = client.get_job("2017652", client.SupportedQueues.DEBUG_SCALING)
     mock_subprocess.run.assert_called_with(
-        _run_commands_template(["qstat -s -x -w -u user"]),
+        _SSH_CMD,
+        input=_stdin(["qstat -s -x -w -u user"]),
         shell=True,
         capture_output=True,
         timeout=180,
@@ -731,7 +756,8 @@ def test_polaris_client_get_job_failure(mock_subprocess, mock_auth):
     with pytest.raises(RuntimeError, match="Failed to list jobs. stderr: foo"):
         _ = client.get_job("2017652", client.SupportedQueues.DEBUG_SCALING)
     mock_subprocess.run.assert_called_with(
-        _run_commands_template(["qstat -s -x -w -u user"]),
+        _SSH_CMD,
+        input=_stdin(["qstat -s -x -w -u user"]),
         shell=True,
         capture_output=True,
         timeout=180,
@@ -762,7 +788,8 @@ def test_polaris_client_cancel_success(mock_subprocess, mock_auth):
                 timeout=10,
             ),
             call(
-                _run_commands_template(["qdel 2017652"]),
+                _SSH_CMD,
+                input=_stdin(["qdel 2017652"]),
                 shell=True,
                 capture_output=True,
                 timeout=180,
@@ -774,7 +801,8 @@ def test_polaris_client_cancel_success(mock_subprocess, mock_auth):
                 timeout=10,
             ),
             call(
-                _run_commands_template(["qstat -s -x -w -u user"]),
+                _SSH_CMD,
+                input=_stdin(["qstat -s -x -w -u user"]),
                 shell=True,
                 capture_output=True,
                 timeout=180,
@@ -828,7 +856,8 @@ def test_polaris_client_cancel_success_fail_status(mock_subprocess, mock_auth):
                 timeout=10,
             ),
             call(
-                _run_commands_template(["qdel 2017654"]),
+                _SSH_CMD,
+                input=_stdin(["qdel 2017654"]),
                 shell=True,
                 capture_output=True,
                 timeout=180,
@@ -840,7 +869,8 @@ def test_polaris_client_cancel_success_fail_status(mock_subprocess, mock_auth):
                 timeout=10,
             ),
             call(
-                _run_commands_template(["qstat -s -x -w -u user"]),
+                _SSH_CMD,
+                input=_stdin(["qstat -s -x -w -u user"]),
                 shell=True,
                 capture_output=True,
                 timeout=180,
@@ -890,7 +920,8 @@ def test_polaris_client_cancel_qdel_failure(mock_subprocess, mock_auth):
     mock_subprocess.run.assert_has_calls(
         [
             call(
-                _run_commands_template(["qdel 2017652"]),
+                _SSH_CMD,
+                input=_stdin(["qdel 2017652"]),
                 shell=True,
                 capture_output=True,
                 timeout=180,
@@ -933,7 +964,8 @@ def test_polaris_client_cancel_qstat_failure(mock_subprocess, mock_auth):
                 timeout=10,
             ),
             call(
-                _run_commands_template(["qdel 2017652"]),
+                _SSH_CMD,
+                input=_stdin(["qdel 2017652"]),
                 shell=True,
                 capture_output=True,
                 timeout=180,
@@ -945,7 +977,8 @@ def test_polaris_client_cancel_qstat_failure(mock_subprocess, mock_auth):
                 timeout=10,
             ),
             call(
-                _run_commands_template(["qstat -s -x -w -u user"]),
+                _SSH_CMD,
+                input=_stdin(["qstat -s -x -w -u user"]),
                 shell=True,
                 capture_output=True,
                 timeout=180,
@@ -977,7 +1010,8 @@ def test_polaris_client_cancel_job_not_found_success(mock_subprocess, mock_auth)
                 timeout=10,
             ),
             call(
-                _run_commands_template(["qdel 2017652"]),
+                _SSH_CMD,
+                input=_stdin(["qdel 2017652"]),
                 shell=True,
                 capture_output=True,
                 timeout=180,
@@ -989,7 +1023,8 @@ def test_polaris_client_cancel_job_not_found_success(mock_subprocess, mock_auth)
                 timeout=10,
             ),
             call(
-                _run_commands_template(["qstat -s -x -w -u user"]),
+                _SSH_CMD,
+                input=_stdin(["qstat -s -x -w -u user"]),
                 shell=True,
                 capture_output=True,
                 timeout=180,
@@ -1016,7 +1051,8 @@ def test_polaris_client_run_commands_success(mock_subprocess, mock_auth):
     client = PolarisClient("user")
     result = client.run_commands(commands)
     mock_subprocess.run.assert_called_with(
-        _run_commands_template(commands),
+        _SSH_CMD,
+        input=_stdin(commands),
         shell=True,
         capture_output=True,
         timeout=180,
@@ -1037,7 +1073,8 @@ def test_polaris_client_run_commands_success_empty(mock_subprocess, mock_auth):
     mock_subprocess.run.assert_has_calls(
         [
             call(
-                _run_commands_template([]),
+                _SSH_CMD,
+                input=_stdin([]),
                 shell=True,
                 capture_output=True,
                 timeout=180,
@@ -1066,7 +1103,8 @@ def test_polaris_client_run_commands_fails(mock_subprocess, mock_auth):
     client = PolarisClient("user")
     result = client.run_commands([])
     mock_subprocess.run.assert_called_with(
-        _run_commands_template([]),
+        _SSH_CMD,
+        input=_stdin([]),
         shell=True,
         capture_output=True,
         timeout=180,
@@ -1318,7 +1356,8 @@ def test_polaris_client_put_success(mock_subprocess, mock_auth):
     mock_subprocess.run.assert_has_calls(
         [
             call(
-                _run_commands_template(
+                _SSH_CMD,
+                input=_stdin(
                     [
                         "mkdir -p destination",
                         "touch destination/file.txt",
@@ -1358,7 +1397,8 @@ def test_polaris_client_put_failure(mock_subprocess, mock_auth):
     mock_subprocess.run.assert_has_calls(
         [
             call(
-                _run_commands_template(
+                _SSH_CMD,
+                input=_stdin(
                     [
                         "mkdir -p destination",
                         "touch destination/file.txt",
@@ -1373,6 +1413,50 @@ def test_polaris_client_put_failure(mock_subprocess, mock_auth):
             ),
         ]
     )
+
+
+def test_polaris_client_put_timeout_hides_file_contents(
+    mock_subprocess, mock_auth, oumi_logs
+):
+    def time_out_on_write(cmd, timeout, **kwargs):
+        if "-O check" not in cmd:
+            raise subprocess.TimeoutExpired(cmd, timeout)
+        return Mock(stdout=b"", stderr=b"", returncode=0)
+
+    mock_subprocess.run.side_effect = time_out_on_write
+    client = PolarisClient("user")
+
+    with pytest.raises(RuntimeError, match="Timeout while running file write") as error:
+        client.put(
+            file_contents="export TOKEN=fake-secret",
+            destination="destination/file.txt",
+        )
+
+    assert "fake-secret" not in str(error.value)
+    assert "fake-secret" not in oumi_logs.text
+    assert "file write timed out (Duration: " in oumi_logs.text
+
+
+def test_polaris_client_put_exception_hides_file_contents(
+    mock_subprocess, mock_auth, oumi_logs
+):
+    def interrupt_on_write(cmd, **kwargs):
+        if "-O check" not in cmd:
+            raise InterruptedError("Cancelled")
+        return Mock(stdout=b"", stderr=b"", returncode=0)
+
+    mock_subprocess.run.side_effect = interrupt_on_write
+    client = PolarisClient("user")
+
+    with pytest.raises(InterruptedError, match="Cancelled"):
+        client.put(
+            file_contents="export TOKEN=fake-secret",
+            destination="destination/file.txt",
+        )
+
+    assert "fake-secret" not in oumi_logs.text
+    assert "file write failed (Duration: " in oumi_logs.text
+    assert "InterruptedError: Cancelled" in oumi_logs.text
 
 
 def test_polaris_client_put_other_exception(mock_subprocess, mock_auth):
@@ -1394,7 +1478,8 @@ def test_polaris_client_put_other_exception(mock_subprocess, mock_auth):
     mock_subprocess.run.assert_has_calls(
         [
             call(
-                _run_commands_template(
+                _SSH_CMD,
+                input=_stdin(
                     [
                         "mkdir -p destination",
                         "touch destination/file.txt",

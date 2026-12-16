@@ -232,20 +232,28 @@ class PolarisClient:
         return f"Duration: {duration_sec:.2f} sec"
 
     @retry_auth
-    def run_commands(self, commands: list[str]) -> PolarisResponse:
+    def run_commands(
+        self, commands: list[str], label: str = "SSH command"
+    ) -> PolarisResponse:
         """Runs the provided commands in a single SSH command.
+
+        The commands can contain secrets, for example the environment variables in a
+        job script. They go through stdin because process listings, exception messages
+        and monitoring tools record the command line.
 
         Args:
             commands: The commands to run.
+            label: A short name for the operation. Logs show it in place of the
+                commands, so it must not contain secrets.
         """
-        ssh_cmd = f"ssh {_CTRL_PATH} {self._user}@polaris.alcf.anl.gov  << 'EOF'"
-        eof_suffix = "EOF"
-        new_cmd = "\n".join([ssh_cmd, *commands, eof_suffix])
+        ssh_cmd = f"ssh {_CTRL_PATH} {self._user}@polaris.alcf.anl.gov"
+        stdin = "".join(f"{command}\n" for command in commands)
         start_time: float = time.perf_counter()
         try:
-            logger.debug(f"Running commands:\n{new_cmd}")
+            logger.debug(f"Running {label}.")
             child = subprocess.run(
-                new_cmd,
+                ssh_cmd,
+                input=stdin.encode("utf-8"),
                 shell=True,
                 capture_output=True,
                 timeout=180,  # time in seconds
@@ -264,15 +272,15 @@ class PolarisClient:
             )
         except subprocess.TimeoutExpired:
             duration_str = self._compute_duration_debug_str(start_time)
-            logger.exception(f"Commands timed out ({duration_str})! {new_cmd}")
+            logger.exception(f"{label} timed out ({duration_str})!")
             return PolarisResponse(
                 stdout="",
-                stderr=f"Timeout while running command: {new_cmd}",
+                stderr=f"Timeout while running {label}. {duration_str}",
                 exit_code=1,
             )
         except Exception:
             duration_str = self._compute_duration_debug_str(start_time)
-            logger.exception(f"Command failed ({duration_str})! {new_cmd}")
+            logger.exception(f"{label} failed ({duration_str})!")
             raise
 
     def submit_job(
@@ -302,7 +310,7 @@ class PolarisClient:
             f"qsub -l select={node_count}:system=polaris -q {queue.value}"
             f" {optional_name_args} {job_path}"
         )
-        result = self.run_commands([f"cd {working_dir}", qsub_cmd])
+        result = self.run_commands([f"cd {working_dir}", qsub_cmd], label="qsub")
         if result.exit_code != 0:
             raise RuntimeError(f"Failed to submit job. stderr: {result.stderr}")
         return self._get_short_job_id(result.stdout.strip())
@@ -314,7 +322,7 @@ class PolarisClient:
             A list of dictionaries, each containing the status of a cluster.
         """
         command = f"qstat -s -x -w -u {self._user}"
-        result = self.run_commands([command])
+        result = self.run_commands([command], label="qstat")
         if result.exit_code != 0:
             raise RuntimeError(f"Failed to list jobs. stderr: {result.stderr}")
         # Parse STDOUT to retrieve job statuses.
@@ -371,7 +379,7 @@ class PolarisClient:
             The job status if found, None otherwise.
         """
         command = f"qdel {job_id}"
-        result = self.run_commands([command])
+        result = self.run_commands([command], label="qdel")
         if result.exit_code != 0:
             raise RuntimeError(f"Failed to cancel job. stderr: {result.stderr}")
         return self.get_job(job_id, queue)
@@ -385,7 +393,7 @@ class PolarisClient:
             destination: The remote path to write the file/directory to.
         """
         if Path(source).is_dir():
-            self.run_commands([f"mkdir -p {destination}"])
+            self.run_commands([f"mkdir -p {destination}"], label="mkdir")
         tests_dir = Path(source) / "tests"
         git_ignore = Path(source) / ".gitignore"
         rsync_cmd_list = [f'rsync -e "ssh {_CTRL_PATH}" -avz --delete ']
@@ -425,6 +433,6 @@ class PolarisClient:
         write_command = f'cat <<"SCRIPTFILETAG" > {destination}'
         file_suffix = "SCRIPTFILETAG"
         cmds = [dir_cmd, create_cmd, write_command, file_contents, file_suffix]
-        result = self.run_commands(cmds)
+        result = self.run_commands(cmds, label="file write")
         if result.exit_code != 0:
             raise RuntimeError(f"Failed to write file. stderr: {result.stderr}")
