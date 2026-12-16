@@ -59,6 +59,11 @@ def test_messages_to_history_keeps_only_user_and_assistant_text():
     [
         ("  my reply  ", (False, "my reply")),
         (f"thanks {DONE_SENTINEL}", (True, "thanks")),
+        (f"thanks {DONE_SENTINEL}\n", (True, "thanks")),
+        (
+            f"I'll type {DONE_SENTINEL} when done",
+            (False, f"I'll type {DONE_SENTINEL} when done"),
+        ),
     ],
 )
 def test_next_user_turn(reply, expected):
