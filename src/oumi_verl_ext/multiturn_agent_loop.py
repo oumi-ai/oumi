@@ -47,7 +47,6 @@ from oumi_verl_ext.tool_episode import (
     DROPPED_CALLS_KEY,
     MALFORMED_CALLS_KEY,
     call_problems,
-    judge_transcript,
 )
 from oumi_verl_ext.user_episode import (
     ASSISTANT_CAP_HIT_KEY,
@@ -132,9 +131,9 @@ def _append(
 class OumiMultiTurnAgentLoop(OumiMultiStepAgentLoop):
     """The multi-step loop, with the job's user client answering each final reply.
 
-    It shares the multi-step loop's tools and parser but runs the episode itself, so
-    it can return several samples: verl's own states keep one token stream that only
-    grows. The episode moves between three steps:
+    It shares the multi-step loop's tools, parser and judge fields but runs the
+    episode itself, so it can return several samples: verl's own states keep one
+    token stream that only grows. The episode moves between three steps:
 
     - GENERATING: the model replies. Calls go to PROCESSING_TOOLS, unless the
       assistant is at its turn cap; a reply without calls goes to INTERACTING.
@@ -221,10 +220,7 @@ class OumiMultiTurnAgentLoop(OumiMultiStepAgentLoop):
         # episode's own fields win.
         samples[-1].extra_fields = data.extra_fields | samples[-1].extra_fields
         samples[-1].extra_fields |= {
-            "oumi_tool_transcript_json": json.dumps(
-                judge_transcript(data.messages, None, self.tokenizer.all_special_tokens)
-            ),
-            "oumi_tool_schemas_json": json.dumps(self.tool_schemas),
+            **self._judge_fields(data.messages, None),
             MALFORMED_CALLS_KEY: episode.malformed_calls,
             DROPPED_CALLS_KEY: episode.dropped_calls,
             USER_TURNS_KEY: episode.user_turns,

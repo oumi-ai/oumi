@@ -69,17 +69,25 @@ class OumiMultiStepAgentLoop(ToolAgentLoop):
         if kwargs.get("tools_kwargs") is None:
             kwargs["tools_kwargs"] = {}
         output = await super().run(sampling_params, **kwargs)
-        transcript = judge_transcript(
-            self._messages,
-            self._unparsed_turn_text,
-            self.tokenizer.all_special_tokens,
+        output.extra_fields |= self._judge_fields(
+            self._messages, self._unparsed_turn_text
         )
-        output.extra_fields["oumi_tool_transcript_json"] = json.dumps(transcript)
-        output.extra_fields["oumi_tool_schemas_json"] = json.dumps(self.tool_schemas)
         output.extra_fields[MALFORMED_CALLS_KEY] = self._malformed_calls
         output.extra_fields[DROPPED_CALLS_KEY] = self._dropped_calls
         output.extra_fields["oumi_tool_turn_limit_exceeded"] = self._turn_limit_exceeded
         return output
+
+    def _judge_fields(
+        self, messages: list[dict[str, Any]], unparsed_turn_text: str | None
+    ) -> dict[str, str]:
+        """The judge's transcript and tools, as the JSON extra_fields it reads."""
+        transcript = judge_transcript(
+            messages, unparsed_turn_text, self.tokenizer.all_special_tokens
+        )
+        return {
+            "oumi_tool_transcript_json": json.dumps(transcript),
+            "oumi_tool_schemas_json": json.dumps(self.tool_schemas),
+        }
 
     async def _handle_generating_state(
         self,
