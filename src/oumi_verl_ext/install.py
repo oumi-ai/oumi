@@ -15,13 +15,14 @@
 """Module verl imports through ``actor_rollout_ref.model.external_lib``.
 
 verl imports it in every process that builds the model config. In the trainer
-process, verl's trainer base and its dataset module are already loaded by then,
-so this patches them.
+process, verl's trainer base, its replay buffer and its dataset module are
+already loaded by then, so this patches them.
 """
 
 import importlib.metadata
 import sys
 
+from oumi_verl_ext.group_filter import patch_min_group_eviction
 from oumi_verl_ext.grpo_metrics import patch_compute_metrics
 from oumi_verl_ext.tool_schemas import patch_length_filter
 
@@ -33,5 +34,6 @@ if _verl_version != "0.9.1":
 _trainer_base = sys.modules.get("verl.trainer.ppo.v1.trainer_base")
 if _trainer_base is not None:
     patch_compute_metrics(_trainer_base)
+    patch_min_group_eviction(sys.modules["verl.trainer.ppo.v1.replay_buffer"])
     # The trainer builds its datasets, filtering prompts by length, after this.
     patch_length_filter(sys.modules["verl.utils.dataset.rl_dataset"])

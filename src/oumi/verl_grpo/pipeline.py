@@ -102,6 +102,16 @@ def preprocess(config: TrainingConfig, *, init_model: Path | None = None) -> Pat
         rollout.agent.agent_loop_config_path = str(
             output_dir / "ext" / "oumi_verl_ext" / "agent_loops.yaml"
         )
+        # Lets the min-group eviction see the group size; verl resolves it at load.
+        sampler_kwargs = verl_config.trainer.v1.sampler.sampler_kwargs
+        sampler_kwargs.rollouts_per_prompt = "${actor_rollout_ref.rollout.n}"
+        # Bounds the failed groups one step may replace.
+        sampler_kwargs.max_num_gen_batches = (
+            "${algorithm.filter_groups.max_num_gen_batches}"
+        )
+        # Makes verl fetch refills one prompt at a time, so it can replace any
+        # number of evicted groups, and also replace groups left with no samples.
+        verl_config.trainer.v1.sampler.sync_refill_failed_groups = True
 
     path = output_dir / "verl_config.yaml"
     body = OmegaConf.to_container(verl_config, resolve=False)
