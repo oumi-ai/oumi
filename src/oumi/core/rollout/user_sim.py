@@ -116,9 +116,13 @@ async def next_user_turn(
         generate: Returns the simulator model's reply to a prompt.
 
     Returns:
-        `(done, text)`. `done` is whether the reply contains the done sentinel.
-        `text` is the reply with the sentinel stripped.
+        `(done, text)`. `done` is whether the reply ends with the done sentinel,
+        so a sentinel in the middle of the reply (e.g. "I'll type [[END]] when
+        done") does not end the conversation. `text` is the reply with a
+        trailing sentinel removed.
     """
     state.turn_idx += 1
     text = await generate(build_user_turn_prompt(state, messages_to_history(messages)))
-    return DONE_SENTINEL in text, text.replace(DONE_SENTINEL, "").strip()
+    text = text.strip()
+    done = text.endswith(DONE_SENTINEL)
+    return done, text.removesuffix(DONE_SENTINEL).strip()
