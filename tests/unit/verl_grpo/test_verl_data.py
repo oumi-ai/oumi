@@ -16,6 +16,7 @@ from oumi.core.configs import (
 from oumi.core.types.conversation import ContentItem, Conversation, Message, Role, Type
 from oumi.verl_grpo.data import conversation_to_verl_row, write_verl_parquet
 from oumi_verl_ext.tool_episode import MULTISTEP_AGENT_LOOP_NAME
+from oumi_verl_ext.user_episode import MULTITURN_AGENT_LOOP_NAME, USER_CLIENT_CLASS_ENV
 
 
 def _row(conversation: Conversation) -> dict:
@@ -114,6 +115,28 @@ def test_multi_turn_routes_rows_to_the_multistep_loop_unless_they_name_tool_agen
 
     assert agent(plain) == MULTISTEP_AGENT_LOOP_NAME
     assert agent(_tool_conversation()) == "tool_agent"
+
+
+def test_a_user_client_routes_multi_turn_rows_to_the_multiturn_loop(monkeypatch):
+    monkeypatch.setenv(USER_CLIENT_CLASS_ENV, "client.Client")
+    plain = Conversation(
+        messages=[
+            Message(role=Role.USER, content="Pick one."),
+            Message(role=Role.ASSISTANT, content="A"),
+        ]
+    )
+
+    def agent(multi_turn: bool) -> str:
+        return conversation_to_verl_row(
+            plain.to_json(),
+            index=0,
+            data_source="ds",
+            split="train",
+            multi_turn=multi_turn,
+        )["agent_name"]
+
+    assert agent(multi_turn=True) == MULTITURN_AGENT_LOOP_NAME
+    assert agent(multi_turn=False) == "single_turn_agent"
 
 
 _IMAGE = ContentItem(type=Type.IMAGE_BINARY, binary=b"img")
