@@ -201,7 +201,13 @@ class NativeTextInferenceEngine(BaseInferenceEngine):
     def _generate_batch_encoding_with_tokenizer(
         self, text_prompts: list[str]
     ) -> BatchEncoding:
-        return self._tokenizer(text_prompts, return_tensors="pt", padding=True)
+        # The chat template already renders special tokens such as BOS.
+        return self._tokenizer(
+            text_prompts,
+            return_tensors="pt",
+            padding=True,
+            add_special_tokens=False,
+        )
 
     def _generate_batch_encoding_with_processor(
         self, text_prompts: list[str], conversations: list[Conversation]
