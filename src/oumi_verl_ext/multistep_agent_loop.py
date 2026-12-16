@@ -12,7 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""verl 0.9.1's tool agent loop, also returning the conversation for the judge.
+"""oumi's multi-step agent loop: verl 0.9.1's tool loop, plus what the judge reads.
+
+A multi-step episode answers one user message. The model calls tools over as many
+steps as it needs, and the episode ends at its first reply without a tool call.
 
 verl imports it in its rollout workers, so it imports only verl, the standard
 library and ``oumi_verl_ext``.
@@ -40,7 +43,7 @@ from oumi_verl_ext.tool_episode import (
 from oumi_verl_ext.tool_schemas import with_full_schemas
 
 
-class OumiToolAgentLoop(ToolAgentLoop):
+class OumiMultiStepAgentLoop(ToolAgentLoop):
     """verl's tool loop, adding the judge's transcript and tools to extra_fields.
 
     It also counts the calls verl skips without a metric: malformed and dropped,

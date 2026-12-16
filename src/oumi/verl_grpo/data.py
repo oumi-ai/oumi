@@ -27,7 +27,7 @@ from oumi.core.tokenizers import BaseTokenizer
 from oumi.core.types.conversation import Conversation, Message, Role
 from oumi.utils.conversation_utils import create_list_of_message_json_dicts
 from oumi.utils.grpo_utils import extract_prompt_images_completion_from_conversation
-from oumi_verl_ext.tool_episode import TOOL_AGENT_LOOP_NAME
+from oumi_verl_ext.tool_episode import MULTISTEP_AGENT_LOOP_NAME
 
 _CONVERSATION_COLUMN: Final = "conversation_json"
 
@@ -44,7 +44,7 @@ def conversation_to_verl_row(
 
     A conversation whose metadata has `agent_name: tool_agent` becomes a tool-agent
     row. Any other becomes a row with the final assistant message as the ground
-    truth, run in oumi's tool agent loop when `multi_turn` is set and in verl's
+    truth, run in oumi's multi-step agent loop when `multi_turn` is set and in verl's
     single-turn loop otherwise.
     """
     conversation = Conversation.from_json(conversation_json)
@@ -74,7 +74,7 @@ def conversation_to_verl_row(
             user = next(message for message in prompt if message["role"] == "user")
             if not user["content"].startswith("<image>"):
                 user["content"] = "<image>" + user["content"]
-        agent_name = TOOL_AGENT_LOOP_NAME if multi_turn else "single_turn_agent"
+        agent_name = MULTISTEP_AGENT_LOOP_NAME if multi_turn else "single_turn_agent"
         ability = "math"
         extra_info |= {"answer": ground_truth, "metadata": json.dumps(metadata)}
     # The platform's reward reads the prompt from here.
@@ -132,7 +132,7 @@ def write_verl_parquet(
         split: The split to write.
         tokenizer: The tokenizer used to build the datasets, if any.
         output_path: Where to write the parquet file.
-        multi_turn: Whether conversation rows run in oumi's tool agent loop.
+        multi_turn: Whether conversation rows run in oumi's multi-step agent loop.
 
     Returns:
         The number of rows written.

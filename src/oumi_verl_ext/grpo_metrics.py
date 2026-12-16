@@ -105,7 +105,7 @@ def _step_metrics(tq: Any, config: Any, batch: Any) -> dict[str, float]:
 
 
 def _tool_call_step_metrics(tq: Any, batch: Any) -> dict[str, float]:
-    """Averages oumi's tool loop counts over the trajectories that carry them."""
+    """Averages oumi's agent loop counts over the trajectories that carry them."""
     data = tq.kv_batch_get(
         keys=_last_output_per_session(batch),
         partition_id=batch.partition_id,
