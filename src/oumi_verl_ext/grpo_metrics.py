@@ -15,14 +15,24 @@
 """oumi's GRPO metrics for verl 0.9.1's ``PPOTrainer._compute_metrics``."""
 
 import logging
+import os
 from types import ModuleType
 from typing import Any
 
 import numpy as np
 
 from oumi_verl_ext.tool_episode import DROPPED_CALLS_KEY, MALFORMED_CALLS_KEY
+from oumi_verl_ext.user_episode import (
+    ASSISTANT_CAP_HIT_KEY,
+    CONTEXT_EXHAUSTED_KEY,
+    SAMPLES_PER_EPISODE_KEY,
+    USER_ENDED_KEY,
+    USER_TURNS_KEY,
+)
 
 logger = logging.getLogger(__name__)
+# verl's import leaves the root logger at WARNING, which would drop the transcripts.
+logger.setLevel(os.getenv("VERL_LOGGING_LEVEL", "INFO"))
 
 
 def compute_grpo_metrics(
@@ -62,10 +72,39 @@ def patch_compute_metrics(trainer_base: ModuleType) -> None:
         except Exception:
             logger.warning("Skipped oumi's GRPO metrics for this step.", exc_info=True)
         try:
-            metrics.update(_tool_call_step_metrics(trainer_base.tq, batch))
+            # One read serves both: the rows carry every session's transcript.
+            data = trainer_base.tq.kv_batch_get(
+                keys=_last_output_per_session(batch),
+                partition_id=batch.partition_id,
+                select_fields=["extra_fields"],
+            )
+            # Indexing a non-tensor field gives a plain list; verl pops it for the
+            # stack.
+            rows = data.pop("extra_fields").tolist()
+            metrics.update(
+                _mean_metrics(rows, (MALFORMED_CALLS_KEY, DROPPED_CALLS_KEY))
+            )
+            metrics.update(
+                _mean_metrics(
+                    rows,
+                    (
+                        USER_TURNS_KEY,
+                        USER_ENDED_KEY,
+                        ASSISTANT_CAP_HIT_KEY,
+                        SAMPLES_PER_EPISODE_KEY,
+                        CONTEXT_EXHAUSTED_KEY,
+                    ),
+                )
+            )
+            for row in [r for r in rows if USER_TURNS_KEY in r][:2]:
+                logger.info(
+                    "Sample simulated-user transcript: %s",
+                    row["oumi_tool_transcript_json"],
+                )
         except Exception:
             logger.warning(
-                "Skipped oumi's tool-call metrics for this step.", exc_info=True
+                "Skipped oumi's tool-call and simulated-user metrics for this step.",
+                exc_info=True,
             )
 
     trainer_base.PPOTrainer._compute_metrics = compute_metrics
@@ -104,19 +143,12 @@ def _step_metrics(tq: Any, config: Any, batch: Any) -> dict[str, float]:
     )
 
 
-def _tool_call_step_metrics(tq: Any, batch: Any) -> dict[str, float]:
-    """Averages oumi's tool loop counts over the trajectories that carry them."""
-    data = tq.kv_batch_get(
-        keys=_last_output_per_session(batch),
-        partition_id=batch.partition_id,
-        select_fields=["extra_fields"],
-    )
-    # Indexing a non-tensor field gives a plain list; verl pops it for the stack.
-    fields = data.pop("extra_fields").tolist()
-    rows = [f for f in fields if MALFORMED_CALLS_KEY in f]
+def _mean_metrics(extra_fields: list[dict], keys: tuple[str, ...]) -> dict[str, float]:
+    """Averages ``keys`` over the trajectories that carry the first of them."""
+    rows = [f for f in extra_fields if keys[0] in f]
     if not rows:
         return {}
     return {
         f"oumi/{key.removeprefix('oumi_')}/mean": float(np.mean([r[key] for r in rows]))
-        for key in (MALFORMED_CALLS_KEY, DROPPED_CALLS_KEY)
+        for key in keys
     }

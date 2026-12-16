@@ -1,4 +1,19 @@
 # Agent loops oumi registers with verl, through
-# `actor_rollout_ref.rollout.agent.agent_loop_config_path`.
-- name: oumi_tool_agent
-  _target_: oumi_verl_ext.tool_agent_loop.OumiToolAgentLoop
+# `actor_rollout_ref.rollout.agent.agent_loop_config_path`. Each verl row names the
+# loop that runs it in its `agent_name` column, which oumi's preprocess writes.
+#
+# verl's `actor_rollout_ref.rollout.multi_turn.enable` setting turns on tool calls.
+# With it on, oumi runs each conversation row in its multi-step loop, or in its
+# multi-turn loop when the job names a user client in `$OUMI_USER_CLIENT_CLASS`.
+
+# Multi-step: the model answers one user message, calling tools over as many steps
+# as it needs, and the episode ends at its first reply without a tool call.
+- name: oumi_multistep_agent
+  _target_: oumi_verl_ext.multistep_agent_loop.OumiMultiStepAgentLoop
+
+# Multi-turn: the model holds a conversation. After each reply without a tool call,
+# the job's user client writes the next user message, until the user ends the
+# conversation or a turn limit is reached. Each assistant turn calls tools as in
+# the multi-step loop.
+- name: oumi_multiturn_agent
+  _target_: oumi_verl_ext.multiturn_agent_loop.OumiMultiTurnAgentLoop

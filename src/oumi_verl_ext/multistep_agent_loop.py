@@ -12,7 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""verl 0.9.1's tool agent loop, also returning the conversation for the judge.
+"""oumi's multi-step agent loop: verl 0.9.1's tool loop, plus what the judge reads.
+
+A multi-step episode answers one user message. The model calls tools over as many
+steps as it needs, and the episode ends at its first reply without a tool call.
 
 verl imports it in its rollout workers, so it imports only verl, the standard
 library and ``oumi_verl_ext``.
@@ -40,7 +43,7 @@ from oumi_verl_ext.tool_episode import (
 from oumi_verl_ext.tool_schemas import with_full_schemas
 
 
-class OumiToolAgentLoop(ToolAgentLoop):
+class OumiMultiStepAgentLoop(ToolAgentLoop):
     """verl's tool loop, adding the judge's transcript and tools to extra_fields.
 
     It also counts the calls verl skips without a metric: malformed and dropped,
@@ -66,17 +69,25 @@ class OumiToolAgentLoop(ToolAgentLoop):
         if kwargs.get("tools_kwargs") is None:
             kwargs["tools_kwargs"] = {}
         output = await super().run(sampling_params, **kwargs)
-        transcript = judge_transcript(
-            self._messages,
-            self._unparsed_turn_text,
-            self.tokenizer.all_special_tokens,
+        output.extra_fields |= self._judge_fields(
+            self._messages, self._unparsed_turn_text
         )
-        output.extra_fields["oumi_tool_transcript_json"] = json.dumps(transcript)
-        output.extra_fields["oumi_tool_schemas_json"] = json.dumps(self.tool_schemas)
         output.extra_fields[MALFORMED_CALLS_KEY] = self._malformed_calls
         output.extra_fields[DROPPED_CALLS_KEY] = self._dropped_calls
         output.extra_fields["oumi_tool_turn_limit_exceeded"] = self._turn_limit_exceeded
         return output
+
+    def _judge_fields(
+        self, messages: list[dict[str, Any]], unparsed_turn_text: str | None
+    ) -> dict[str, str]:
+        """The judge's transcript and tools, as the JSON extra_fields it reads."""
+        transcript = judge_transcript(
+            messages, unparsed_turn_text, self.tokenizer.all_special_tokens
+        )
+        return {
+            "oumi_tool_transcript_json": json.dumps(transcript),
+            "oumi_tool_schemas_json": json.dumps(self.tool_schemas),
+        }
 
     async def _handle_generating_state(
         self,
