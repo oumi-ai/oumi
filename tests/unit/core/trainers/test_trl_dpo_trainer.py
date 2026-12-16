@@ -209,9 +209,9 @@ def test_precompute_ref_logps_delegates_without_fsdp():
     ("fsdp_version", "versions", "error"),
     [
         (2, {}, "support FSDP1 only"),
-        (1, {"transformers": "5.2.0"}, "requires transformers>=5.3,<5.17"),
-        (1, {"transformers": "5.17.0"}, "requires transformers>=5.3,<5.17"),
-        (1, {"trl": "1.7.0"}, "requires trl>=1.0,<1.7"),
+        (1, {"transformers": "5.2.0"}, "requires transformers>=5.3,<5.18"),
+        (1, {"transformers": "5.18.0"}, "requires transformers>=5.3,<5.18"),
+        (1, {"trl": "1.7.1"}, "requires trl>=1.0,<1.7.1"),
     ],
 )
 def test_precompute_ref_logps_rejects_unverified_fsdp_setups(
@@ -236,7 +236,7 @@ def test_precompute_ref_logps_rejects_unverified_fsdp_setups(
 
 @pytest.mark.parametrize(
     ("transformers_version", "trl_version"),
-    [("5.3.0", "1.4.0"), ("5.6.0", "1.6.0"), ("5.10.1", "1.6.0")],
+    [("5.3.0", "1.4.0"), ("5.6.0", "1.6.0"), ("5.10.1", "1.6.0"), ("5.17.0", "1.7.0")],
 )
 def test_check_fsdp_precompute_support_accepts_deployed_versions(
     transformers_version, trl_version

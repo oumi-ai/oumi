@@ -14,7 +14,7 @@
 
 import copy
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
@@ -887,6 +887,16 @@ class TrainingParams(BaseParams):
                 "trainer_kwargs['accelerator_config'] must be a dict, got "
                 f"{type(accelerator_config_overrides).__name__}."
             )
+
+        # TRL 1.7 changed SFTConfig's default loss from "nll" to "chunked_nll", which
+        # fails when the model is split across GPUs with device_map="auto" and when
+        # LoRA targets lm_head. Keep "nll" unless the user picks a loss_type.
+        if (
+            issubclass(config_class, trl.SFTConfig)
+            and "loss_type" not in trainer_kwargs
+            and "loss_type" in {f.name for f in fields(config_class)}
+        ):
+            trainer_kwargs["loss_type"] = "nll"
 
         # Add DeepSpeed configuration if enabled
         # NOTE: DeepSpeed config is passed directly to trainer_kwargs instead of through

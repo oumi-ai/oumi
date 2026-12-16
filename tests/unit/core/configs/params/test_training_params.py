@@ -289,3 +289,21 @@ def test_unset_reward_weights_leave_the_trl_default():
     )
 
     assert _grpo_config(params).reward_weights is None
+
+
+@pytest.mark.parametrize(
+    "trainer_type", [TrainerType.TRL_SFT, TrainerType.TRL_GKD, TrainerType.TRL_GOLD]
+)
+def test_sft_based_trainers_default_to_nll_loss(trainer_type):
+    hf_config = TrainingParams(trainer_type=trainer_type).to_hf()
+
+    assert getattr(hf_config, "loss_type") == "nll"
+
+
+def test_sft_loss_type_from_trainer_kwargs_is_kept():
+    params = TrainingParams(
+        trainer_type=TrainerType.TRL_SFT,
+        trainer_kwargs={"loss_type": "chunked_nll"},
+    )
+
+    assert getattr(params.to_hf(), "loss_type") == "chunked_nll"

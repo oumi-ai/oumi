@@ -45,11 +45,22 @@ run: |
   git checkout -q FETCH_HEAD
 
   pip install uv && uv pip install --system -e ".[ci_gpu]" hf_transfer
+  # flash-attn publishes no wheels for current torch, and compiling it takes about
+  # 25 minutes, so install a prebuilt wheel for the torch and CUDA that the install
+  # above resolved. Update both when torch changes; any other torch builds from source.
+  FLASH_ATTN_TORCH_CUDA="2.9 12.8"
+  FLASH_ATTN_WHEEL="https://github.com/mjun0812/flash-attention-prebuild-wheels/releases/download/v0.9.0/flash_attn-2.8.3%2Bcu128torch2.9-cp311-cp311-linux_x86_64.whl#sha256=d4c842693349ef3e8b3b1396056003ecb9d21e94493dd1ea9ad6a2b3c6ce5c73"
+  TORCH_CUDA=$(python -c "import torch; print(torch.__version__.split('+')[0].rsplit('.', 1)[0], torch.version.cuda)")
+  if [ "${TORCH_CUDA}" = "${FLASH_ATTN_TORCH_CUDA}" ]; then
+    uv pip install --system "flash-attn @ ${FLASH_ATTN_WHEEL}"
+  else
+    echo "No prebuilt flash-attn for torch/CUDA ${TORCH_CUDA}: building from source"
+    # Modal's Python was built with clang, which the image lacks, so build with gcc.
+    CC=gcc CXX=g++ LDSHARED="g++ -pthread -shared" \
+      uv pip install --system --no-build-isolation flash-attn==2.8.3.post1
+  fi
   # flash-attn >=2.8 ships flash_attn/cute (FA4) which uses cutlass without declaring
   # it as a dependency, so the installer can't pick a compatible version on its own.
-  # Modal's Python was built with clang, which the image lacks, so build with gcc.
-  CC=gcc CXX=g++ LDSHARED="g++ -pthread -shared" \
-    uv pip install --system --no-build-isolation flash-attn==2.8.3.post1
   uv pip install --system "nvidia-cutlass-dsl==4.2.1"
 
   echo "Testing oumi at $(git rev-parse HEAD)"
