@@ -1,9 +1,3 @@
----
-myst:
-  html_meta:
-    description: "Grade model outputs with Oumi's judge API: built-in judges, custom rubric judges, rule-based judges and batch judging from the CLI."
----
-
 # LLM as a Judge: Rubric, Rule-Based & Custom Judges
 
 ```{toctree}
