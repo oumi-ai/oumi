@@ -1,4 +1,4 @@
-# LLM Judge
+# LLM as a Judge: Rubric, Rule-Based & Custom Judges
 
 ```{toctree}
 :maxdepth: 2
