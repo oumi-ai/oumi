@@ -288,7 +288,7 @@ training:
 
 ### Overview
 
-Group Relative Policy Optimization (GRPO) is a technique for training language models using reinforcement learning. A common usage is for training reasoning models on verifiable rewards, i.e. rewards calculated by functions as opposed to a reward model. An example of this is math problems, where there is a correct answer, and correctly-formatted incorrect answers can be given partial credit. While GRPO can be used with reward models, we primarily consider the case of using reward functions here.
+Group Relative Policy Optimization (GRPO) is a technique for training language models using reinforcement learning. A common usage is reinforcement learning with verifiable rewards (RLVR), a form of reinforcement fine-tuning: training reasoning models on rewards calculated by functions as opposed to a reward model. An example of this is math problems, where there is a correct answer, and correctly-formatted incorrect answers can be given partial credit. While GRPO can be used with reward models, we primarily consider the case of using reward functions here.
 
 Some advantages of GRPO include:
 

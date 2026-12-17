@@ -20,7 +20,7 @@ Oumi OSS uses standard machine learning terminology. Here are the key terms you'
 | **Fine-tuning** | Adapting a pretrained model to a specific task or domain |
 | **SFT** | Supervised Fine-Tuning — Teaching a model to follow instructions using input-output examples |
 | **DPO** | Direct Preference Optimization — Aligning a model using pairs of preferred/rejected responses |
-| **GRPO** | Group Relative Policy Optimization — A reinforcement learning method for model alignment |
+| **GRPO** | Group Relative Policy Optimization — A reinforcement learning method for model alignment, often used for reinforcement learning with verifiable rewards (RLVR) |
 | **LoRA** | Low-Rank Adaptation — A memory-efficient fine-tuning technique that trains small adapter layers |
 | **Inference** | Using a trained model to generate predictions or text |
 
