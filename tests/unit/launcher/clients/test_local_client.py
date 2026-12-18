@@ -2,8 +2,8 @@ import tempfile
 import time
 from datetime import datetime, timezone
 from io import TextIOWrapper
-from subprocess import PIPE
-from unittest.mock import Mock, call, patch
+from subprocess import DEVNULL
+from unittest.mock import ANY, Mock, call, patch
 
 import pytest
 
@@ -55,6 +55,19 @@ class OpenEquivalent(TextIOWrapper):
             and self.file.name == other.name
             and self.file.encoding == other.encoding
         )
+
+
+def _fake_popen(*processes: tuple[Mock, bytes]):
+    """Returns a Popen stand-in that writes each job's stderr where it is sent."""
+    remaining = list(processes)
+
+    def popen(cmds, **kwargs):
+        process, stderr = remaining.pop(0)
+        if stderr:
+            kwargs["stderr"].write(stderr)
+        return process
+
+    return popen
 
 
 def _get_default_job() -> JobConfig:
@@ -133,8 +146,8 @@ pip install -r requirements.txt
         expected_cmds,
         shell=True,
         env={"preset": "value", "var1": "val1"},
-        stdout=PIPE,
-        stderr=PIPE,
+        stdout=DEVNULL,
+        stderr=ANY,
     )
     expected_status = JobStatus(
         id="0",
@@ -187,6 +200,11 @@ pip install -r requirements.txt
             stdout=OpenEquivalent(stdout_handler),
             stderr=OpenEquivalent(std_err_handler),
         )
+        stdout_handler.close()
+        std_err_handler.close()
+        popen_kwargs = mock_popen.call_args.kwargs
+        assert popen_kwargs["stdout"].closed
+        assert popen_kwargs["stderr"].closed
         expected_status = JobStatus(
             id="0",
             name=str(job.name),
@@ -212,8 +230,9 @@ def test_local_client_submit_job_execution_multiple(
     mock_process.wait.return_value = 0
     mock_process2 = Mock()
     mock_process2.wait.return_value = 1
-    mock_process2.stderr = "hidden message" + "a" * 1024
-    mock_popen.side_effect = [mock_process, mock_process2]
+    mock_popen.side_effect = _fake_popen(
+        (mock_process, b""), (mock_process2, b"hidden message" + b"a" * 1024)
+    )
     job = _get_default_job()
     second_job = _get_default_job()
     second_job.envs = {}
@@ -235,15 +254,15 @@ echo 'hello'"""
                 expected_cmds,
                 shell=True,
                 env={"preset": "value", "var1": "val1"},
-                stdout=PIPE,
-                stderr=PIPE,
+                stdout=DEVNULL,
+                stderr=ANY,
             ),
             call(
                 second_expected_cmds,
                 shell=True,
                 env={"preset": "value"},
-                stdout=PIPE,
-                stderr=PIPE,
+                stdout=DEVNULL,
+                stderr=ANY,
             ),
         ]
     )
@@ -269,6 +288,58 @@ echo 'hello'"""
     assert second_job_status == second_expected_status
     assert client._running_process is None
     assert client.list_jobs() == [expected_status, second_expected_status]
+
+
+def test_local_client_failed_job_with_long_stderr(mock_thread, mock_popen, mock_os):
+    # More output than an OS pipe buffer holds: a job whose stderr goes to an unread
+    # pipe would block on it forever.
+    stderr = b"x" * 1_000_000 + "\nValueError: caf\u00e9".encode()
+    mock_os.environ.copy.return_value = {}
+    mock_process = Mock()
+    mock_process.wait.return_value = 1
+    mock_popen.side_effect = _fake_popen((mock_process, stderr))
+    client = LocalClient()
+    client.submit_job(_get_default_job())
+    with client._mutex:
+        job = client._worker_run_job()
+    assert job is not None
+    client._worker_handle_running_job(job)
+
+    job_status = client.get_job("0")
+    assert job_status is not None
+    assert job_status.status == "FAILED"
+    assert job_status.metadata == stderr.decode()[-1024:]
+    popen_kwargs = mock_popen.call_args.kwargs
+    assert popen_kwargs["stdout"] == DEVNULL
+    assert popen_kwargs["stderr"].closed
+
+
+def test_local_client_cancel_running_job(mock_thread, mock_popen, mock_os):
+    mock_os.environ.copy.return_value = {}
+    mock_process = Mock()
+    # The exit code of a process stopped by SIGTERM.
+    mock_process.wait.return_value = -15
+    # Popen has no stderr stream when stderr is redirected to a file.
+    mock_process.stderr = None
+    mock_popen.return_value = mock_process
+    client = LocalClient()
+    client.submit_job(_get_default_job())
+    with client._mutex:
+        job = client._worker_run_job()
+    assert job is not None
+    job_status = client.get_job("0")
+    assert job_status is not None
+    assert job_status.status == "RUNNING"
+
+    job_status = client.cancel("0")
+    mock_process.terminate.assert_called_once()
+    client._worker_handle_running_job(job)
+
+    job_status = client.get_job("0")
+    assert job_status is not None
+    assert job_status.status == "CANCELED"
+    assert job_status.state == JobState.CANCELLED
+    assert job_status.done
 
 
 def test_local_client_list_jobs(mock_thread):

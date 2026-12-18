@@ -12,14 +12,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import io
 import os
+import tempfile
 import time
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
-from subprocess import PIPE, Popen
+from subprocess import DEVNULL, Popen
 from threading import Lock, Thread
+from typing import IO, Any
 
 from oumi.core.configs import JobConfig
 from oumi.core.launcher import JobState, JobStatus
@@ -60,6 +63,10 @@ class LocalClient:
         # A mapping of job IDs to their respective job configurations.
         self._jobs = {}
         self._running_process = None
+        # Where the running job's stdout and stderr go: log files, a temporary
+        # file for stderr, or DEVNULL for stdout.
+        self._running_stdout: IO[Any] | int = DEVNULL
+        self._running_stderr: IO[Any] | int = DEVNULL
         self._worker = Thread(target=self._worker_loop, daemon=True)
         self._worker.start()
 
@@ -105,15 +112,20 @@ class LocalClient:
         working_dir_cmd = f"cd {job.config.working_dir}"
         setup_cmds = job.config.setup or ""
         cmds = "\n".join([working_dir_cmd, setup_cmds, job.config.run])
-        # Start the job but don't block.
-        stderr_logs = open(job.stderr, "w") if job.stderr else PIPE
-        stdout_logs = open(job.stdout, "w") if job.stdout else PIPE
+        # Start the job but don't block. Without a logging directory, stdout is
+        # discarded and stderr goes to a temporary file, so its tail can be reported
+        # if the job fails. Pipes are not used: nothing reads them while the job
+        # runs, so a job that writes more than the pipe buffer would block forever.
+        self._running_stderr = (
+            open(job.stderr, "w") if job.stderr else tempfile.TemporaryFile()
+        )
+        self._running_stdout = open(job.stdout, "w") if job.stdout else DEVNULL
         self._running_process = Popen(
             cmds,
             shell=True,
             env=env_copy,
-            stdout=stdout_logs,
-            stderr=stderr_logs,
+            stdout=self._running_stdout,
+            stderr=self._running_stderr,
         )
         self._update_job_status(job.status.id, _JobState.RUNNING)
         return job
@@ -124,34 +136,50 @@ class LocalClient:
         if self._running_process is None:
             return
         # Wait for the job to finish. No need to grab the mutex here.
-        if self._running_process.wait() == 0:
-            # Job was successful.
-            finish_time = datetime.fromtimestamp(time.time()).isoformat()
-            with self._mutex:
-                self._jobs[
-                    job.status.id
-                ].status.metadata = f"Job finished at {finish_time} ."
+        return_code = self._running_process.wait()
+        error_metadata = ""
+        if return_code != 0 and job.stderr is None:
+            error_metadata = self._read_stderr_tail()
+        self._close_job_logs()
+        with self._mutex:
+            status = self._jobs[job.status.id].status
+            if status.status == _JobState.CANCELED.value:
+                # cancel() terminated the job, so its non-zero exit is not a failure.
+                return
+            if return_code == 0:
+                # Job was successful.
+                finish_time = datetime.fromtimestamp(time.time()).isoformat()
+                status.metadata = f"Job finished at {finish_time} ."
                 self._update_job_status(job.status.id, _JobState.COMPLETED)
                 if job.stdout is not None:
-                    self._jobs[
-                        job.status.id
-                    ].status.metadata += f" Logs available at: {job.stdout}"
-        else:
-            # Job failed.
-            with self._mutex:
+                    status.metadata += f" Logs available at: {job.stdout}"
+            else:
+                # Job failed.
                 self._update_job_status(job.status.id, _JobState.FAILED)
                 if job.stderr is not None:
-                    self._jobs[
-                        job.status.id
-                    ].status.metadata = f"Error logs available at: {job.stderr}"
+                    status.metadata = f"Error logs available at: {job.stderr}"
                 else:
-                    error_metadata = ""
-                    if self._running_process.stderr is not None:
-                        for line in self._running_process.stderr:
-                            error_metadata += str(line)
-                    # Only keep the last _MAX_BUFFER_SIZE characters.
-                    error_metadata = error_metadata[-self._MAX_BUFFER_SIZE :]
-                    self._jobs[job.status.id].status.metadata = error_metadata
+                    status.metadata = error_metadata
+
+    def _read_stderr_tail(self) -> str:
+        """Returns the last _MAX_BUFFER_SIZE characters of the job's stderr."""
+        stderr = self._running_stderr
+        if isinstance(stderr, int):
+            return ""
+        # A UTF-8 character takes at most 4 bytes.
+        max_bytes = 4 * self._MAX_BUFFER_SIZE
+        size = stderr.seek(0, io.SEEK_END)
+        stderr.seek(max(0, size - max_bytes))
+        tail = stderr.read().decode("utf-8", errors="replace")
+        return tail[-self._MAX_BUFFER_SIZE :]
+
+    def _close_job_logs(self) -> None:
+        """Closes the files the running job's stdout and stderr were written to."""
+        for logs in (self._running_stdout, self._running_stderr):
+            if not isinstance(logs, int):
+                logs.close()
+        self._running_stdout = DEVNULL
+        self._running_stderr = DEVNULL
 
     def _worker_loop(self):
         """The main worker loop that runs jobs."""
