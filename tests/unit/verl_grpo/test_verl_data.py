@@ -327,3 +327,23 @@ def test_an_iterable_dataset_is_refused(tmp_path: Path):
             tokenizer=None,
             output_path=tmp_path / "train.parquet",
         )
+
+
+def test_conversation_to_verl_row_guards_non_string_user_content_with_images():
+    convo = Conversation(
+        messages=[
+            Message(role=Role.USER, content=[_IMAGE]),
+            Message(role=Role.ASSISTANT, content="A cat."),
+        ]
+    )
+    with patch(
+        "oumi.verl_grpo.data.extract_prompt_images_completion_from_conversation",
+        return_value=([{"role": "user", "content": None}], [{"bytes": b"x"}], "A cat."),
+    ):
+        row = conversation_to_verl_row(
+            convo.to_json(),
+            index=0,
+            data_source="ds",
+            split="train",
+        )
+    assert row["prompt"] == [{"role": "user", "content": None}]
