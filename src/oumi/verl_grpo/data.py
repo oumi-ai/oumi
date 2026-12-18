@@ -76,9 +76,10 @@ def conversation_to_verl_row(
         )
         if images:
             # verl places the images at an <image> marker in the user message.
-            user = next(message for message in prompt if message["role"] == "user")
-            if not user["content"].startswith("<image>"):
-                user["content"] = "<image>" + user["content"]
+            user = next((m for m in prompt if m["role"] == "user"), None)
+            if user is not None and isinstance(user.get("content"), str):
+                if not user["content"].startswith("<image>"):
+                    user["content"] = "<image>" + user["content"]
         if not multi_turn:
             agent_name = "single_turn_agent"
         elif os.environ.get(USER_CLIENT_CLASS_ENV):
@@ -160,7 +161,7 @@ def write_verl_parquet(
     if len(dataset) == 0:
         raise ValueError(f"The {split.value} split has no rows.")
 
-    if _CONVERSATION_COLUMN in dataset.column_names:
+    if dataset.column_names and _CONVERSATION_COLUMN in dataset.column_names:
         dataset_names = {
             ds.dataset_name for ds in data_params.get_split(split).datasets
         }
