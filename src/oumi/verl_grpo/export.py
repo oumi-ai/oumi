@@ -29,7 +29,12 @@ from oumi.verl_grpo.patches.gemma4_fill import fill_gemma4_kv_tensors
 
 def latest_checkpoint_actor_dir(checkpoint_root: Path) -> Path:
     """Returns `<root>/global_step_<N>/actor` for the step verl last checkpointed."""
-    step = (checkpoint_root / "latest_checkpointed_iteration.txt").read_text().strip()
+    tracker = checkpoint_root / "latest_checkpointed_iteration.txt"
+    step = tracker.read_text().strip()
+    if not step or not step.isdigit():
+        raise ValueError(
+            f"Expected a numeric checkpoint step in {tracker}, got {step!r}."
+        )
     return checkpoint_root / f"global_step_{step}" / "actor"
 
 

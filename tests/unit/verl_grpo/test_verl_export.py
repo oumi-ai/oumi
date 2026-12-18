@@ -98,3 +98,10 @@ def test_a_merger_failure_raises_and_leaves_no_files(tmp_path):
 def test_latest_checkpoint_actor_dir(tmp_path):
     (tmp_path / "latest_checkpointed_iteration.txt").write_text("6\n")
     assert latest_checkpoint_actor_dir(tmp_path) == tmp_path / "global_step_6/actor"
+
+
+@pytest.mark.parametrize("content", ["", "   \n", "latest", "-1"])
+def test_latest_checkpoint_actor_dir_rejects_invalid_step(tmp_path, content):
+    (tmp_path / "latest_checkpointed_iteration.txt").write_text(content)
+    with pytest.raises(ValueError, match="Expected a numeric checkpoint step"):
+        latest_checkpoint_actor_dir(tmp_path)
