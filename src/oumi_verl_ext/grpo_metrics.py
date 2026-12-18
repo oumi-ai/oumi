@@ -42,6 +42,8 @@ def compute_grpo_metrics(
     max_response_length: int,
 ) -> dict[str, float]:
     """Computes the reward spread within each prompt group and the truncation ratio."""
+    if rewards.size == 0 or group_ids.size == 0:
+        return {}
     _, group_index = np.unique(group_ids, return_inverse=True)
     groups = [rewards[group_index == i] for i in range(group_index.max() + 1)]
     stds = np.array([group.std(ddof=1) if group.size > 1 else 0.0 for group in groups])
@@ -123,12 +125,15 @@ def _last_output_per_session(batch: Any) -> list[str]:
 
 
 def _step_metrics(tq: Any, config: Any, batch: Any) -> dict[str, float]:
+    keys = _last_output_per_session(batch)
+    if not keys:
+        return {}
     reward_field = (
         "token_level_rewards" if config.algorithm.use_kl_in_reward else "rm_scores"
     )
     data = tq.kv_batch_get(
         # verl computes GRPO advantages from each session's last output.
-        keys=_last_output_per_session(batch),
+        keys=keys,
         partition_id=batch.partition_id,
         select_fields=["uid", reward_field, "response_mask"],
     )
