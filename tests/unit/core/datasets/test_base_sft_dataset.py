@@ -1,6 +1,11 @@
 import pandas as pd
 import pytest
 import torch
+from tokenizers import Tokenizer
+from tokenizers.models import WordLevel
+from tokenizers.pre_tokenizers import WhitespaceSplit
+from tokenizers.processors import TemplateProcessing
+from transformers import PreTrainedTokenizerFast
 
 from oumi.builders import build_tokenizer
 from oumi.core.collators.text_completions_collator_with_padding import (
@@ -202,6 +207,67 @@ def test_tokenize_assistant_only_turn_with_prefix(sft_dataset, gpt2_tokenizer):
     # Correct behavior: Assistant tokens should NOT be masked,
     # Current behavior: Everything is masked, because we don't have a user turn
     assert all(label == LABEL_IGNORE_INDEX for label in result["labels"])
+
+
+def test_tokenize_assistant_only_with_prefix_does_not_duplicate_bos():
+    # Like Llama and Gemma: the tokenizer adds BOS on encode, and the chat template
+    # also renders it.
+    specials = ["<pad>", "<s>", "</s>", "<unk>", "USER:", "ASSISTANT:"]
+    vocab = {token: i for i, token in enumerate(specials + ["Hello", "Hi", "there!"])}
+    backend = Tokenizer(WordLevel(vocab=vocab, unk_token="<unk>"))
+    backend.pre_tokenizer = WhitespaceSplit()
+    backend.post_processor = TemplateProcessing(
+        single="<s> $A", special_tokens=[("<s>", vocab["<s>"])]
+    )
+    tokenizer = PreTrainedTokenizerFast(
+        tokenizer_object=backend,
+        bos_token="<s>",
+        eos_token="</s>",
+        pad_token="<pad>",
+        unk_token="<unk>",
+    )
+    tokenizer.chat_template = (
+        "{{ bos_token }}{% for message in messages %}"
+        "{{ message['role'].upper() + ': ' + message['content'] + ' ' }}"
+        "{% endfor %}"
+    )
+    sft_dataset = TestBaseSftDataset(
+        tokenizer=tokenizer,
+        assistant_only=True,
+        response_template=_RESPONSE_PREFIX,
+        instruction_template=_INSTRUCTION_PREFIX,
+    )
+    assert not sft_dataset._is_template_compatible_with_completions_only_training
+    conversation = Conversation(
+        messages=[
+            Message(role=Role.USER, content="Hello"),
+            Message(role=Role.ASSISTANT, content="Hi there!"),
+        ]
+    )
+
+    result = sft_dataset.tokenize(conversation)
+
+    expected_input_ids = tokenizer.apply_chat_template(
+        [
+            {"role": "user", "content": "Hello"},
+            {"role": "assistant", "content": "Hi there!"},
+        ],
+        tokenize=True,
+        return_dict=True,
+    )["input_ids"]
+    assert result["input_ids"].tolist() == expected_input_ids
+    assert tokenizer.convert_ids_to_tokens(result["input_ids"].tolist()) == [
+        "<s>",
+        "USER:",
+        "Hello",
+        "ASSISTANT:",
+        "Hi",
+        "there!",
+    ]
+    assert result["labels"].tolist() == [LABEL_IGNORE_INDEX] * 4 + [
+        vocab["Hi"],
+        vocab["there!"],
+    ]
 
 
 def test_tokenize_assistant_only_turn_with_template():
