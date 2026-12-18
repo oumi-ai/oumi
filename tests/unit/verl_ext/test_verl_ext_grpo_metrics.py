@@ -127,6 +127,18 @@ def test_compute_grpo_metrics():
     )
 
 
+def test_compute_grpo_metrics_empty_batch():
+    assert (
+        compute_grpo_metrics(
+            rewards=np.array([], dtype=np.float64),
+            group_ids=np.array([], dtype=object),
+            response_lengths=np.array([], dtype=np.int64),
+            max_response_length=4,
+        )
+        == {}
+    )
+
+
 def test_patch_adds_metrics_from_each_session_s_last_output():
     requested = []
 
