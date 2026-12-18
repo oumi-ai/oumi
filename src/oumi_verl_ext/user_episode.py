@@ -112,7 +112,7 @@ def answer_only(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         {
             **message,
             # A turn that only calls tools has no content.
-            "content": (message["content"] or "").rpartition("</think>")[2].lstrip(),
+            "content": (message.get("content") or "").rpartition("</think>")[2].lstrip(),
         }
         if message["role"] == "assistant"
         else message
