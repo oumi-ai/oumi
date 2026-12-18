@@ -61,3 +61,12 @@ def test_answer_only_drops_reasoning_and_reads_a_calls_only_turn_as_empty():
         {**msgs[1], "content": ""},
         {"role": "assistant", "content": "Shipped."},
     ]
+
+
+def test_answer_only_handles_omitted_content_key():
+    msgs = [
+        {"role": "assistant", "tool_calls": [{"id": "1"}]},
+    ]
+    assert answer_only(msgs) == [
+        {**msgs[0], "content": ""},
+    ]
