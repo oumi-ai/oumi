@@ -635,7 +635,7 @@ class TestRubricJudgeAggregation:
         assert output.aggregate_score == 1.0
 
     def test_unparseable_bool_is_excluded_not_scored_zero(self):
-        """The base parser scores an unparseable bool 0.0; that must not aggregate.
+        """An unparseable bool must not aggregate as a failing (0.0) criterion.
 
         Otherwise a garbled value is indistinguishable from a genuine failing
         judgment, and silently drags the aggregate down.
@@ -649,9 +649,9 @@ class TestRubricJudgeAggregation:
         output = judge._transform_judge_output(json.dumps({"a": "Yes", "b": "maybe"}))
 
         assert output.field_values["b"] is None
-        # The base parser still reports 0.0 for the unparseable boolean...
-        assert output.field_scores["b"] == 0.0
-        # ...but aggregation ignores it, rather than reading it as a real failure.
+        # The unparseable boolean has no score...
+        assert output.field_scores["b"] is None
+        # ...and aggregation ignores it, rather than reading it as a real failure.
         assert output.aggregate_score == 1.0
 
     def test_no_scoreable_criteria_yields_none(self):
