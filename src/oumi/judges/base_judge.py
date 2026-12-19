@@ -166,8 +166,11 @@ class JudgeOutput(pydantic.BaseModel):
                     raw_value
                 )
             elif output_field.field_type == JudgeOutputType.BOOL:
-                # For boolean fields, scores can be inferred
-                field_scores[output_field.field_key] = 1.0 if typed_value else 0.0
+                # For boolean fields, scores can be inferred. A value that isn't a
+                # recognized boolean has no score, rather than counting as False.
+                field_scores[output_field.field_key] = (
+                    None if typed_value is None else (1.0 if typed_value else 0.0)
+                )
             else:
                 field_scores[output_field.field_key] = None
 

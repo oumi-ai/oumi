@@ -206,9 +206,8 @@ class RubricJudge(BaseJudge):
         """Combine the per-criterion scores into a single overall score.
 
         A criterion is excluded from the aggregation unless it produced both a usable
-        value and a numeric score. The value check matters for BOOL criteria: the base
-        parser scores an unparseable boolean as 0.0, which would otherwise let a
-        garbled response masquerade as a genuine failing judgment.
+        value and a numeric score, so that a garbled response can't masquerade as a
+        genuine failing judgment.
 
         Args:
             field_values: Typed value per output field key.

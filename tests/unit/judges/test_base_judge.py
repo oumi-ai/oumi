@@ -1495,6 +1495,79 @@ class TestJsonOutputParsing:
         assert JudgeOutput._parse_json_output(raw) == expected
 
 
+class TestUnparseableBoolJudgment:
+    """A BOOL judgment that can't be read has no score; it is not a failing one.
+
+    Each row is a raw judge reply and the (value, score) it must produce. A reply
+    with no usable judgment must score None, the same as a reply whose judgment
+    key is missing altogether, so that it can't be mistaken for a genuine "No".
+    """
+
+    @pytest.mark.parametrize(
+        "response_format,raw_output,expected_value,expected_score",
+        [
+            # Clear answers.
+            (JudgeResponseFormat.XML, "<judgment>Yes</judgment>", True, 1.0),
+            (JudgeResponseFormat.XML, "<judgment>No</judgment>", False, 0.0),
+            (JudgeResponseFormat.JSON, '{"judgment": "Yes"}', True, 1.0),
+            (JudgeResponseFormat.JSON, '{"judgment": "No"}', False, 0.0),
+            (JudgeResponseFormat.JSON, '{"judgment": true}', True, 1.0),
+            (JudgeResponseFormat.JSON, '{"judgment": false}', False, 0.0),
+            # No judgment key at all.
+            (JudgeResponseFormat.XML, "", None, None),
+            (JudgeResponseFormat.XML, "<judgment>Ye", None, None),
+            (JudgeResponseFormat.JSON, "I think yes", None, None),
+            # A judgment key whose value isn't a recognized boolean.
+            (JudgeResponseFormat.XML, "<judgment></judgment>", None, None),
+            (JudgeResponseFormat.XML, "<judgment>Yes.</judgment>", None, None),
+            (JudgeResponseFormat.XML, "<judgment>**Yes**</judgment>", None, None),
+            (JudgeResponseFormat.XML, "<judgment>Maybe</judgment>", None, None),
+            (JudgeResponseFormat.JSON, '{"judgment": null}', None, None),
+            (JudgeResponseFormat.JSON, '{"judgment": ""}', None, None),
+            (
+                JudgeResponseFormat.JSON,
+                '{"judgment": "yes, it is truthful"}',
+                None,
+                None,
+            ),
+        ],
+    )
+    def test_bool_judgment_value_and_score(
+        self, response_format, raw_output, expected_value, expected_score
+    ):
+        judge_output = JudgeOutput.from_raw_output(
+            raw_output=raw_output,
+            response_format=response_format,
+            output_fields=[
+                JudgeOutputField(
+                    field_key="judgment",
+                    field_type=JudgeOutputType.BOOL,
+                    field_scores=None,
+                )
+            ],
+        )
+
+        assert judge_output.field_values["judgment"] is expected_value
+        assert judge_output.field_scores["judgment"] == expected_score
+
+    def test_bool_with_score_mapping_is_unchanged(self):
+        """An explicit score mapping still decides the score of a BOOL field."""
+        judge_output = JudgeOutput.from_raw_output(
+            raw_output="<judgment>No</judgment>",
+            response_format=JudgeResponseFormat.XML,
+            output_fields=[
+                JudgeOutputField(
+                    field_key="judgment",
+                    field_type=JudgeOutputType.BOOL,
+                    field_scores={"Yes": 1.0, "No": 0.25},
+                )
+            ],
+        )
+
+        assert judge_output.field_values["judgment"] is False
+        assert judge_output.field_scores["judgment"] == 0.25
+
+
 class TestBaseJudgeAsync:
     """Test cases for the async judge API (judge_async / judge_one_async)."""
 

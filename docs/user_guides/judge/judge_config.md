@@ -258,7 +258,7 @@ A criterion feeds the aggregate only if it produces a number:
 
 | `judgment_type` | Score |
 |-----------------|-------|
-| `BOOL` | `1.0` / `0.0`, automatically |
+| `BOOL` | `1.0` / `0.0`, automatically; none if the value isn't a recognized boolean |
 | `ENUM` | whatever `judgment_scores` maps the chosen label to |
 | `INT`, `FLOAT`, `TEXT` | none, unless you supply `judgment_scores` |
 
