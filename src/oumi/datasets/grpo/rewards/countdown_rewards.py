@@ -85,10 +85,14 @@ def _evaluate_equation(equation_str: str) -> float | None:
         for alias, operator in _OPERATOR_ALIASES.items():
             equation_str = equation_str.replace(alias, operator)
 
-        # Regex that only allows numbers, operators, parentheses and whitespace
-        allowed_pattern = r"^[\d+\-*/().\s]+$"
+        # Regex that only allows integers, operators, parentheses and whitespace.
+        # A "." would let two of the given numbers form a decimal (1 and 5 -> 1.5).
+        allowed_pattern = r"^[\d+\-*/()\s]+$"
         if not re.match(allowed_pattern, equation_str):
             raise ValueError("Invalid characters in equation.")
+        # The task allows +, -, * and /, not Python's ** and //.
+        if "**" in equation_str or "//" in equation_str:
+            raise ValueError("Invalid operator in equation.")
 
         # Evaluate the equation with restricted globals and locals
         result = eval(equation_str, {"__builtins__": None}, {})
