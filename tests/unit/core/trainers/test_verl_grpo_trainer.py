@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, call, patch
 import pytest
 from omegaconf import OmegaConf
 
+from oumi.builders.rewards import build_reward_functions
 from oumi.core.configs import (
     DataParams,
     DatasetParams,
@@ -213,6 +214,24 @@ def test_custom_reward_function_config_points_at_a_single_function():
     assert reward_config.path == "pkg://oumi.datasets.grpo.rewards.gsm8k_reward"
     assert reward_config.name == "gsm8k_reward"
     assert reward_config.reward_kwargs is None
+
+
+def test_custom_reward_function_config_passes_a_single_functions_kwargs():
+    params = TrainingParams(
+        trainer_type=TrainerType.VERL_GRPO,
+        reward_functions=["test_trainer_constant"],
+        reward_function_kwargs={"test_trainer_constant": {"value": 0.5}},
+    )
+
+    reward_config = verl_grpo_trainer._custom_reward_function_config(
+        build_reward_functions(params), params
+    )
+
+    # verl imports the registered function by name, not the wrapper that
+    # build_reward_functions bound the kwargs to, so they have to ride along.
+    assert reward_config is not None
+    assert reward_config.name == "_constant_reward"
+    assert reward_config.reward_kwargs == {"value": 0.5}
 
 
 def test_custom_reward_function_config_is_none_without_rewards():
