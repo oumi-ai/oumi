@@ -66,7 +66,7 @@ dependencies = [
     "peft>=0.17,<0.20",
     "pexpect>=4.9,<4.10",      # Used by Polaris client
     "posthog>=7.0,<8.0",
-    "pillow>=11.3,<12.4",      # Used by image datasets
+    "pillow>=11.3,<13.1",      # Used by image datasets
     "protobuf>=6.32",
     "pyarrow<26",
     "pycares<6.0.0",
