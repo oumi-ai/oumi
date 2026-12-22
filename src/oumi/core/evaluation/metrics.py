@@ -147,9 +147,13 @@ def f1_score(
             )
         )
 
-    # Calculate F1 score
+    # The reported value is the F1 score of the full sample. The bootstrap is
+    # only used for the width of the confidence interval: the midpoint of the
+    # percentile interval is a random, biased quantity, not an estimate of F1.
+    f1 = f1_fn(y_true=y_true, y_pred=y_pred)
+    ci = None
     if populate_ci:
-        f1, ci = bootstrap(
+        _, ci = bootstrap(
             y_true=y_true,
             y_pred=y_pred,
             metric_fn=f1_fn,
@@ -157,12 +161,6 @@ def f1_score(
             n_iter=n_iter,
             sample_prop=sample_prop,
         )
-    else:
-        f1 = f1_fn(
-            y_true=y_true,
-            y_pred=y_pred,
-        )
-        ci = None
 
     return Metric(name="F1 Score", value=f1, ci=ci)
 
@@ -188,9 +186,11 @@ def bacc_score(
     if not (0 < sample_prop <= 1):
         raise ValueError("`sample_prop` must be between 0 and 1.")
 
+    # Point estimate on the full sample; the bootstrap only sets the CI width.
+    bacc = float(balanced_accuracy_score(y_true=y_true, y_pred=y_pred))
+    ci = None
     if populate_ci:
-        # Calculate balanced accuracy score with bootstrap
-        bacc, ci = bootstrap(
+        _, ci = bootstrap(
             y_true=y_true,
             y_pred=y_pred,
             metric_fn=balanced_accuracy_score,
@@ -198,11 +198,5 @@ def bacc_score(
             n_iter=n_iter,
             sample_prop=sample_prop,
         )
-    else:
-        bacc = balanced_accuracy_score(
-            y_true=y_true,
-            y_pred=y_pred,
-        )
-        ci = None
 
     return Metric(name="Balanced Accuracy", value=bacc, ci=ci)
