@@ -15,6 +15,12 @@ from oumi.datasets.grpo.rewards import countdown_reward
         ("<answer></answer>", [], 1, 0),
         ("<answer>1 foo 2 bar 3</answer>", [1, 2, 3], 1, 0),
         ("<answer>1.0 * 2.0 * 3.0</answer>", [1, 2, 3], 1, 0),
+        # Operators the task does not allow, even when they reach the target
+        ("<answer>2 ** 3</answer>", [2, 3], 8, 0),
+        ("<answer>2**3</answer>", [2, 3], 8, 0),
+        ("<answer>7 // 2</answer>", [2, 7], 3, 0),
+        # A decimal point joining two of the numbers (1 and 5 -> 1.5)
+        ("<answer>1.5 * 2</answer>", [1, 2, 5], 3, 0),
         # Incorrect answer
         ("<answer>1 + 2 + 3</answer>", [1, 2, 3], 1, 0),
         ("<answer> (1 * 2) / 3</answer>", [1, 2, 3], 1, 0),
