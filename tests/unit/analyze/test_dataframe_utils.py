@@ -14,6 +14,7 @@
 
 """Tests for DataFrame conversion utilities."""
 
+import pandas as pd
 import pytest
 from pydantic import BaseModel
 
@@ -260,6 +261,84 @@ def test_to_analysis_dataframe_dataset_level_result(
     assert result_df.iloc[0]["dataset__avg_score"] == 75.5
     assert result_df.iloc[1]["dataset__total_count"] == 100
     assert result_df.iloc[1]["dataset__avg_score"] == 75.5
+
+
+def test_to_analysis_dataframe_message_level_result(
+    sample_conversations: list[Conversation],
+):
+    """Test that message-level results are matched to their conversation."""
+    conversations = [
+        sample_conversations[0],
+        Conversation(conversation_id="empty", messages=[]),
+        sample_conversations[1],
+    ]
+    results = {
+        "MessageAnalyzer": [
+            MessageMetrics(char_count=i, word_count=i * 10) for i in range(5)
+        ],
+    }
+
+    result_df = to_analysis_dataframe(
+        conversations, results, message_to_conversation_idx=[0, 0, 2, 2, 2]
+    )
+
+    # Each row has the metrics of the conversation's first message.
+    with_messages = result_df[result_df["conversation_id"] != "empty"]
+    assert with_messages["message__char_count"].tolist() == [0, 2]
+    assert with_messages["message__word_count"].tolist() == [0, 20]
+    assert with_messages["message__message_count"].tolist() == [2, 3]
+
+    empty = result_df[result_df["conversation_id"] == "empty"].iloc[0]
+    assert pd.isna(empty["message__char_count"])
+    assert pd.isna(empty["message__message_count"])
+
+
+@pytest.mark.parametrize(
+    "results_per_conversation, expected_scans",
+    [
+        (2, 1),  # Message-level results: scanned once, not for every conversation.
+        (1, 0),  # Conversation-level results: not needed.
+    ],
+)
+def test_to_analysis_dataframe_message_index_scans(
+    results_per_conversation: int, expected_scans: int
+):
+    """Test that the message index is scanned at most once, and only if needed."""
+
+    class CountingList(list):
+        num_scans = 0
+
+        def __iter__(self):
+            self.num_scans += 1
+            return super().__iter__()
+
+    num_conversations = 50
+    conversations = [
+        Conversation(
+            messages=[
+                Message(role=Role.USER, content="Hello"),
+                Message(role=Role.ASSISTANT, content="Hi there!"),
+            ]
+        )
+        for _ in range(num_conversations)
+    ]
+    message_to_conversation_idx = CountingList(
+        conv_idx for conv_idx in range(num_conversations) for _ in range(2)
+    )
+    results = {
+        "TestAnalyzer": [
+            MessageMetrics(char_count=1, word_count=1)
+            for _ in range(num_conversations * results_per_conversation)
+        ],
+    }
+
+    to_analysis_dataframe(
+        conversations,
+        results,
+        message_to_conversation_idx=message_to_conversation_idx,
+    )
+
+    assert message_to_conversation_idx.num_scans == expected_scans
 
 
 def test_to_analysis_dataframe_multiple_analyzers(
