@@ -145,20 +145,33 @@ def _combined_reward_kwargs(training_params: TrainingParams) -> dict[str, Any]:
     return reward_kwargs
 
 
+def _single_reward_kwargs(training_params: TrainingParams) -> dict[str, Any] | None:
+    """The configured kwargs of the run's only reward function, if it has any."""
+    names = [name for name in (training_params.reward_functions or []) if name]
+    if len(names) != 1:
+        return None
+    kwargs = (training_params.reward_function_kwargs or {}).get(names[0])
+    return dict(kwargs) if kwargs else None
+
+
 def _custom_reward_function_config(
     reward_funcs: list[Callable], training_params: TrainingParams
 ) -> _CustomRewardFunctionConfig | None:
     """Where verl >=0.7 should load the run's reward function from.
 
-    One reward function is referenced directly. Several are combined by
-    ``combined_reward``, the way TRL sums its ``reward_funcs``; their names,
-    weights and kwargs travel through ``reward_kwargs``.
+    One reward function is referenced directly. verl imports it by module and
+    name, bypassing the wrapper that bound its configured kwargs, so those
+    travel through ``reward_kwargs``. Several are combined by ``combined_reward``,
+    the way TRL sums its ``reward_funcs``; their names, weights and kwargs travel
+    through ``reward_kwargs``.
     """
     if len(reward_funcs) == 0:
         return None
     if len(reward_funcs) == 1:
         path, name = _importable_location(reward_funcs[0])
-        return _CustomRewardFunctionConfig(path=path, name=name)
+        return _CustomRewardFunctionConfig(
+            path=path, name=name, reward_kwargs=_single_reward_kwargs(training_params)
+        )
     path, name = _importable_location(combined_reward)
     return _CustomRewardFunctionConfig(
         path=path, name=name, reward_kwargs=_combined_reward_kwargs(training_params)
