@@ -14,7 +14,9 @@
 
 """Data quality analyzer implementation."""
 
+import json
 import re
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -32,6 +34,36 @@ _INVALID_VALUE_PATTERNS = [
     (re.compile(r"\bNone\b"), "None"),
     (re.compile(r"\bundefined\b"), "undefined"),
 ]
+
+
+def _get_json_text(value: Any) -> str:
+    """Returns the text of a parsed JSON value, leaving out nulls."""
+    if value is None:
+        return ""
+    if isinstance(value, dict):
+        return " ".join(f"{k} {_get_json_text(v)}" for k, v in value.items())
+    if isinstance(value, list):
+        return " ".join(_get_json_text(item) for item in value)
+    return str(value)
+
+
+def _get_text_for_invalid_values(message: Message) -> str:
+    """Returns the text of a message to search for invalid serialized values.
+
+    Tool call arguments are JSON, where null is a valid value. It is left out, so that
+    only values that were serialized as strings (e.g. "null") are found.
+    """
+    content = message.model_copy(update={"tool_calls": None})
+    parts = [ConversationAnalyzer.get_text_content(content)]
+    for tool_call in message.tool_calls or []:
+        arguments = tool_call.function.arguments
+        try:
+            # NaN is not valid JSON, but Python parses it. Keep it as text.
+            arguments = _get_json_text(json.loads(arguments, parse_constant=str))
+        except json.JSONDecodeError:
+            pass  # Search malformed JSON as is.
+        parts.append(arguments)
+    return " ".join(parts)
 
 
 class DataQualityMetrics(BaseModel):
@@ -157,7 +189,7 @@ class DataQualityAnalyzer(ConversationAnalyzer[DataQualityMetrics]):
         # 5. Invalid serialized values check
         patterns_found: set[str] = set()
         for message in messages:
-            content = _text(message)
+            content = _get_text_for_invalid_values(message)
             for pattern, name in _INVALID_VALUE_PATTERNS:
                 if pattern.search(content):
                     patterns_found.add(name)
