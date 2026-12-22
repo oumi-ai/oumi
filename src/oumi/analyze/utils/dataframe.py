@@ -15,6 +15,7 @@
 """DataFrame conversion utilities for typed analysis results."""
 
 import logging
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -65,6 +66,12 @@ def to_analysis_dataframe(
     num_conversations = len(conversations)
     total_messages = sum(len(conv.messages) for conv in conversations)
 
+    # Group message indices by conversation once, instead of searching all messages
+    # for every conversation.
+    conversation_to_message_idx: dict[int, list[int]] = defaultdict(list)
+    for msg_idx, conv_idx in enumerate(message_to_conversation_idx or []):
+        conversation_to_message_idx[conv_idx].append(msg_idx)
+
     for i, conv in enumerate(conversations):
         row: dict[str, Any] = {
             "conversation_index": i,
@@ -89,8 +96,7 @@ def to_analysis_dataframe(
                 elif result_count == total_messages and message_to_conversation_idx:
                     conv_messages = [
                         analyzer_results[msg_idx]
-                        for msg_idx, conv_idx in enumerate(message_to_conversation_idx)
-                        if conv_idx == i
+                        for msg_idx in conversation_to_message_idx[i]
                     ]
                     if conv_messages:
                         # TODO: Consider aggregation strategy (first, mean, etc.)
