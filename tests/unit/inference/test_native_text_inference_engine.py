@@ -103,13 +103,13 @@ def test_text_engine_does_not_duplicate_bos_from_chat_template():
         "{{ message['role'].upper() + ': ' + message['content'] + ' ' }}"
         "{% endfor %}{% if add_generation_prompt %}{{ 'ASSISTANT:' }}{% endif %}"
     )
-    engine = _build_engine(tokenizer)
+    engine = _build_engine(tokenizer)  # type: ignore
     conversation = Conversation(messages=[Message(role=Role.USER, content="Hello")])
 
     prompt = engine._apply_chat_template_impl(conversation)
     batch = engine._generate_batch_encoding_with_tokenizer([prompt])
 
-    expected_input_ids = tokenizer.apply_chat_template(
+    expected_input_ids = tokenizer.apply_chat_template(  # type: ignore
         [{"role": "user", "content": "Hello"}],
         tokenize=True,
         add_generation_prompt=True,

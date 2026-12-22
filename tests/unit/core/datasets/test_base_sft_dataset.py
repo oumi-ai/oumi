@@ -247,7 +247,7 @@ def test_tokenize_assistant_only_with_prefix_does_not_duplicate_bos():
 
     result = sft_dataset.tokenize(conversation)
 
-    expected_input_ids = tokenizer.apply_chat_template(
+    expected_input_ids = tokenizer.apply_chat_template(  # type: ignore
         [
             {"role": "user", "content": "Hello"},
             {"role": "assistant", "content": "Hi there!"},
