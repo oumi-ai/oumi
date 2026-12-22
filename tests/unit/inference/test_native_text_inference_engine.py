@@ -2,8 +2,14 @@ from unittest import mock
 from unittest.mock import patch
 
 import pytest
+from tokenizers import Tokenizer
+from tokenizers.models import WordLevel
+from tokenizers.pre_tokenizers import WhitespaceSplit
+from tokenizers.processors import TemplateProcessing
+from transformers import PreTrainedTokenizerFast
 
 from oumi.core.configs import GenerationParams, ModelParams
+from oumi.core.types.conversation import Conversation, Message, Role
 from oumi.inference import NativeTextInferenceEngine
 
 _TEXT_ONLY = "oumi.inference.native_text_inference_engine"
@@ -73,3 +79,46 @@ def test_text_engine_leaves_left_padding_untouched(padding_side: str):
     _build_engine(tokenizer)
 
     assert tokenizer.padding_side == "left"
+
+
+def test_text_engine_does_not_duplicate_bos_from_chat_template():
+    # Like Llama and Gemma: the tokenizer adds BOS on encode, and the chat template
+    # also renders it.
+    specials = ["<pad>", "<s>", "</s>", "<unk>", "USER:", "ASSISTANT:"]
+    vocab = {token: i for i, token in enumerate(specials + ["Hello"])}
+    backend = Tokenizer(WordLevel(vocab=vocab, unk_token="<unk>"))
+    backend.pre_tokenizer = WhitespaceSplit()
+    backend.post_processor = TemplateProcessing(
+        single="<s> $A", special_tokens=[("<s>", vocab["<s>"])]
+    )
+    tokenizer = PreTrainedTokenizerFast(
+        tokenizer_object=backend,
+        bos_token="<s>",
+        eos_token="</s>",
+        pad_token="<pad>",
+        unk_token="<unk>",
+    )
+    tokenizer.chat_template = (
+        "{{ bos_token }}{% for message in messages %}"
+        "{{ message['role'].upper() + ': ' + message['content'] + ' ' }}"
+        "{% endfor %}{% if add_generation_prompt %}{{ 'ASSISTANT:' }}{% endif %}"
+    )
+    engine = _build_engine(tokenizer)  # type: ignore
+    conversation = Conversation(messages=[Message(role=Role.USER, content="Hello")])
+
+    prompt = engine._apply_chat_template_impl(conversation)
+    batch = engine._generate_batch_encoding_with_tokenizer([prompt])
+
+    expected_input_ids = tokenizer.apply_chat_template(  # type: ignore
+        [{"role": "user", "content": "Hello"}],
+        tokenize=True,
+        add_generation_prompt=True,
+        return_dict=True,
+    )["input_ids"]
+    assert batch["input_ids"][0].tolist() == expected_input_ids
+    assert tokenizer.convert_ids_to_tokens(batch["input_ids"][0].tolist()) == [
+        "<s>",
+        "USER:",
+        "Hello",
+        "ASSISTANT:",
+    ]

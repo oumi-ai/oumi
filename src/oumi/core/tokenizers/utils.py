@@ -269,8 +269,14 @@ def tokenize_for_completions_only_training_with_prefix(
         return_assistant_tokens_mask=False,
         tools=tools,  # type: ignore[arg-type]
     )
+    # The chat template already renders special tokens such as BOS, so don't add
+    # them again (consistent with `apply_chat_template(tokenize=True)`).
     tokenizer_batch: transformers.BatchEncoding = tokenizer(
-        prompt, truncation=True, padding=False, return_tensors="pt"
+        prompt,
+        truncation=True,
+        padding=False,
+        return_tensors="pt",
+        add_special_tokens=False,
     )
 
     batch = {k: v[0] for k, v in tokenizer_batch.data.items()}
