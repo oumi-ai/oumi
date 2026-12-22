@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import copy
 import time
 from pathlib import Path
 from pprint import pformat
@@ -147,7 +148,9 @@ def tune(
         trial_peft_params = PeftParams(**peft_params)
 
         trial_train_config = TrainingConfig(
-            model=config.model,
+            # Copied because the custom evaluation below points `model_name` at this
+            # trial's output, which must not become the next trial's base model.
+            model=copy.deepcopy(config.model),
             data=config.data,
             training=trial_training_params,
             peft=trial_peft_params,
