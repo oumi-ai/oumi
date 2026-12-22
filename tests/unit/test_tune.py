@@ -12,10 +12,16 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
 from unittest.mock import patch
+
+import pytest
 
 from oumi.core.configs import ModelParams, TuningConfig
 from oumi.core.configs.params.tuning_params import TuningParams
+from oumi.core.evaluation.evaluation_result import EvaluationResult
 from oumi.core.registry import REGISTRY, RegistryType, register_evaluation_function
 from oumi.tune import tune
 
@@ -75,3 +81,59 @@ def test_tune_custom_eval_starts_every_trial_from_base_model(tmp_path):
     assert trained_models == ["base-model"] * 3
     assert evaluated_models == [str(tmp_path / f"trial_{i}") for i in range(3)]
     assert config.model.model_name == "base-model"
+
+
+def _run_trial_with_custom_metric(
+    evaluation_fn: Callable, output_dir: Path
+) -> dict[str, float]:
+    """Runs one trial with mocked training, and returns the metrics it reports."""
+    with (
+        patch(
+            "oumi.core.evaluation.evaluator.REGISTRY.get_evaluation_function",
+            return_value=evaluation_fn,
+        ),
+        patch("oumi.tune.train", return_value={"eval_loss": 1.0}),
+        patch("oumi.tune.build_tuner") as mock_build_tuner,
+    ):
+        tune(
+            TuningConfig(
+                model=ModelParams(model_name="base-model"),
+                tuning=TuningParams(
+                    n_trials=1,
+                    output_dir=str(output_dir),
+                    evaluation_metrics=["eval_loss", "custom_metric"],
+                    evaluation_direction=["minimize", "maximize"],
+                    custom_eval_metrics=["custom_metric"],
+                ),
+            )
+        )
+        objective = mock_build_tuner.return_value.optimize.call_args.args[0]
+        return objective({}, {}, 0)
+
+
+@pytest.mark.parametrize(
+    "evaluation_output",
+    [
+        {"custom_metric": 0.5, "other_metric": 0.1},
+        EvaluationResult(task_name="custom_metric", task_result={"custom_metric": 0.5}),
+        EvaluationResult(
+            task_name="custom_metric",
+            task_result={"results": {"custom_metric": {"custom_metric": 0.5}}},
+        ),
+    ],
+    ids=["dict", "flat_evaluation_result", "nested_evaluation_result"],
+)
+def test_tune_reads_custom_metric(
+    evaluation_output: dict[str, Any] | EvaluationResult, tmp_path: Path
+):
+    metrics = _run_trial_with_custom_metric(lambda: evaluation_output, tmp_path)
+
+    assert metrics == {"eval_loss": 1.0, "custom_metric": 0.5}
+
+
+def test_tune_custom_metric_missing_from_results(tmp_path: Path):
+    with pytest.raises(
+        ValueError,
+        match=r"`custom_metric` must return a value for `custom_metric`.*'accuracy'",
+    ):
+        _run_trial_with_custom_metric(lambda: {"accuracy": 0.5}, tmp_path)
