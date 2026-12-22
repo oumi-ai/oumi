@@ -44,6 +44,17 @@ def test_load_jsonlines_successful(tmp_path, sample_data):
     assert result == sample_data
 
 
+@pytest.mark.parametrize(
+    "max_items, expected_count", [(None, 2), (0, 0), (1, 1), (5, 2)]
+)
+def test_load_jsonlines_max_items(tmp_path, max_items, expected_count):
+    data = [{"id": 0}, {"id": 1}]
+    file_path = tmp_path / "test.jsonl"
+    save_jsonlines(file_path, data)
+
+    assert load_jsonlines(file_path, max_items=max_items) == data[:expected_count]
+
+
 def test_load_jsonlines_file_not_found():
     with pytest.raises(FileNotFoundError, match="Provided path does not exist"):
         load_jsonlines("non_existent_file.jsonl")

@@ -60,13 +60,10 @@ def load_conversations_from_path(
     if not path.exists():
         raise FileNotFoundError(f"Dataset file not found: {path}")
 
-    data = load_jsonlines(str(path))
+    data = load_jsonlines(str(path), max_items=sample_count)
     conversations: list[Conversation] = []
 
     for i, item in enumerate(data):
-        if sample_count is not None and i >= sample_count:
-            break
-
         try:
             conv = Conversation.from_dict(item)
             conversations.append(conv)

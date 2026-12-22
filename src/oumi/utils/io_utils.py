@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import json
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -92,11 +93,15 @@ def get_oumi_root_directory() -> Path:
     return Path(__file__).parent.parent.resolve()
 
 
-def load_jsonlines(filename: str | Path) -> list[dict[str, Any]]:
+def load_jsonlines(
+    filename: str | Path, max_items: int | None = None
+) -> list[dict[str, Any]]:
     """Load a jsonlines file.
 
     Args:
         filename: Path to the jsonlines file.
+        max_items: Maximum number of items to load. The rest of the file is not read.
+            If None, loads all items.
 
     Returns:
         List[Dict[str, Any]]: A list of dictionaries, each representing a
@@ -117,7 +122,7 @@ def load_jsonlines(filename: str | Path) -> list[dict[str, Any]]:
         raise FileNotFoundError(f"Provided path does not exist: '{filename}'.")
 
     with jsonlines.open(file_path) as reader:
-        return list(reader)
+        return list(islice(reader, max_items))
 
 
 def save_jsonlines(filename: str | Path, data: list[dict[str, Any]]) -> None:
