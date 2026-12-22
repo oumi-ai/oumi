@@ -293,8 +293,17 @@ def test_to_analysis_dataframe_message_level_result(
     assert pd.isna(empty["message__message_count"])
 
 
-def test_to_analysis_dataframe_scans_message_index_once():
-    """Test that the message index is not rescanned for every conversation."""
+@pytest.mark.parametrize(
+    "results_per_conversation, expected_scans",
+    [
+        (2, 1),  # Message-level results: scanned once, not for every conversation.
+        (1, 0),  # Conversation-level results: not needed.
+    ],
+)
+def test_to_analysis_dataframe_message_index_scans(
+    results_per_conversation: int, expected_scans: int
+):
+    """Test that the message index is scanned at most once, and only if needed."""
 
     class CountingList(list):
         num_scans = 0
@@ -317,12 +326,11 @@ def test_to_analysis_dataframe_scans_message_index_once():
         conv_idx for conv_idx in range(num_conversations) for _ in range(2)
     )
     results = {
-        "MessageAnalyzer": [
+        "TestAnalyzer": [
             MessageMetrics(char_count=1, word_count=1)
-            for _ in message_to_conversation_idx
+            for _ in range(num_conversations * results_per_conversation)
         ],
     }
-    message_to_conversation_idx.num_scans = 0
 
     to_analysis_dataframe(
         conversations,
@@ -330,7 +338,7 @@ def test_to_analysis_dataframe_scans_message_index_once():
         message_to_conversation_idx=message_to_conversation_idx,
     )
 
-    assert message_to_conversation_idx.num_scans == 1
+    assert message_to_conversation_idx.num_scans == expected_scans
 
 
 def test_to_analysis_dataframe_multiple_analyzers(
