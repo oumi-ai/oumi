@@ -87,6 +87,31 @@ def _log_tuning_info(config: TuningConfig) -> None:
             logger.info(f"Git tag: {get_git_tag()}")
 
 
+def _get_custom_metric(metric_name: str, task_result: dict[str, Any]) -> float:
+    """Returns the value of a custom metric from its evaluation results.
+
+    Args:
+        metric_name: The name of the metric, which is also the name that its evaluation
+            function is registered with.
+        task_result: The results of the evaluation. The evaluator nests the output of
+            functions that return a `dict` under `results`, but functions that return an
+            `EvaluationResult` may have the metric at the top level.
+
+    Returns:
+        The value of the metric.
+
+    Raises:
+        ValueError: If the evaluation function did not return the metric.
+    """
+    metrics = task_result.get("results", {}).get(metric_name, task_result)
+    if metric_name not in metrics:
+        raise ValueError(
+            f"The custom evaluation function `{metric_name}` must return a value for "
+            f"`{metric_name}`, but it only returned: {sorted(metrics)}."
+        )
+    return metrics[metric_name]
+
+
 def tune(
     config: TuningConfig,
     additional_model_kwargs: dict[str, Any] | None = None,
@@ -217,7 +242,7 @@ def tune(
             task_results = evaluate(eval_config)
             # Unpack result metrics
             custom_results = {
-                task_name: task_result[task_name]
+                task_name: _get_custom_metric(task_name, task_result)
                 for task_name, task_result in zip(task_names, task_results)
             }
 
