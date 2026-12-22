@@ -53,9 +53,17 @@ def extract_prompt_images_completion_from_single_turn_conversation(
 
     user_message = user_messages[0]
     assistant_message = assistant_messages[0]
-    prompt: str = user_message.text_content_items[-1].content or ""
+    user_text_items = user_message.text_content_items
+    assistant_text_items = assistant_message.text_content_items
     images = [{"bytes": item.binary} for item in user_message.image_content_items]
-    answer: str = assistant_message.text_content_items[-1].content or ""
+    prompt: str = (user_text_items[-1].content or "") if user_text_items else ""
+    if not prompt.strip() and not images:
+        raise ValueError("Conversation prompt must not be empty.")
+    answer: str = (
+        (assistant_text_items[-1].content or "") if assistant_text_items else ""
+    )
+    if not answer.strip():
+        raise ValueError("Conversation completion must not be empty.")
 
     return (prompt, images, answer)
 

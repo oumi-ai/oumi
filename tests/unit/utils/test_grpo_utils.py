@@ -23,6 +23,7 @@ from oumi.core.types.conversation import (
 )
 from oumi.utils.grpo_utils import (
     extract_prompt_images_completion_from_conversation,
+    extract_prompt_images_completion_from_single_turn_conversation,
 )
 
 
@@ -170,3 +171,45 @@ def test_collects_images_from_prompt():
     assert prompt == [{"role": "user", "content": "Describe this."}]
     assert images == [{"bytes": b"imgbytes"}]
     assert completion == "A cat."
+
+
+def test_single_turn_image_only_user_message():
+    convo = Conversation(
+        messages=[
+            Message(
+                role=Role.USER,
+                content=[
+                    ContentItem(type=Type.IMAGE_BINARY, binary=b"imgbytes"),
+                ],
+            ),
+            Message(role=Role.ASSISTANT, content="A cat."),
+        ]
+    )
+    prompt, images, completion = (
+        extract_prompt_images_completion_from_single_turn_conversation(_example(convo))
+    )
+    assert prompt == ""
+    assert images == [{"bytes": b"imgbytes"}]
+    assert completion == "A cat."
+
+
+def test_single_turn_raises_when_assistant_has_no_text():
+    convo = Conversation(
+        messages=[
+            Message(role=Role.USER, content="Hi"),
+            Message(role=Role.ASSISTANT, content=[]),
+        ]
+    )
+    with pytest.raises(ValueError, match="Conversation completion must not be empty"):
+        extract_prompt_images_completion_from_single_turn_conversation(_example(convo))
+
+
+def test_single_turn_raises_when_user_has_no_text_or_images():
+    convo = Conversation(
+        messages=[
+            Message(role=Role.USER, content=[]),
+            Message(role=Role.ASSISTANT, content="Hello"),
+        ]
+    )
+    with pytest.raises(ValueError, match="Conversation prompt must not be empty"):
+        extract_prompt_images_completion_from_single_turn_conversation(_example(convo))
