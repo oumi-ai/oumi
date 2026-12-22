@@ -18,6 +18,7 @@ import pytest
 
 from oumi.analyze.analyzers.quality import DataQualityAnalyzer, DataQualityMetrics
 from oumi.core.types.conversation import ContentItem, Conversation, Message, Role, Type
+from oumi.core.types.tool_call import FunctionCall, ToolCall
 
 # -----------------------------------------------------------------------------
 # Fixtures
@@ -443,6 +444,57 @@ def test_invalid_value_in_any_message_detected(analyzer):
     result = analyzer.analyze(conversation)
     assert result.has_invalid_values is True
     assert "NaN" in result.invalid_value_patterns
+
+
+def _conversation_with_tool_call(arguments: str) -> Conversation:
+    """Create a conversation with one tool call that has the given arguments."""
+    return Conversation(
+        messages=[
+            Message(role=Role.USER, content="Book a table for Sam."),
+            Message(
+                role=Role.ASSISTANT,
+                tool_calls=[
+                    ToolCall(
+                        id="call_1",
+                        function=FunctionCall(name="book_table", arguments=arguments),
+                    )
+                ],
+            ),
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        '{"name": "Sam", "note": null}',
+        '{"guest": {"name": "Sam", "phone": null}, "tags": ["vip", null]}',
+        "null",
+    ],
+)
+def test_json_null_in_tool_call_arguments_is_valid(analyzer, arguments):
+    """A JSON null in tool call arguments is not an invalid value."""
+    result = analyzer.analyze(_conversation_with_tool_call(arguments))
+    assert result.has_invalid_values is False
+    assert result.invalid_value_patterns == []
+
+
+@pytest.mark.parametrize(
+    "arguments, expected_patterns",
+    [
+        ('{"name": "null"}', ["null"]),
+        ('{"guest": {"tags": ["None"]}, "note": null}', ["None"]),
+        ('{"party_size": NaN}', ["NaN"]),
+        ('{"name": null', ["null"]),  # Malformed JSON is scanned as plain text.
+    ],
+)
+def test_invalid_values_in_tool_call_arguments_detected(
+    analyzer, arguments, expected_patterns
+):
+    """Values serialized as strings in tool call arguments are still detected."""
+    result = analyzer.analyze(_conversation_with_tool_call(arguments))
+    assert result.has_invalid_values is True
+    assert result.invalid_value_patterns == expected_patterns
 
 
 # -----------------------------------------------------------------------------
