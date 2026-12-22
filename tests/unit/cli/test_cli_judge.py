@@ -211,6 +211,33 @@ def test_render_omits_overall_score_when_a_row_lacks_one(app):
     assert "N/A" in out
 
 
+def test_render_unparseable_judgment_is_not_counted_as_a_fail(app):
+    """A garbled reply must not pull the overall score down as if it said "No"."""
+    from oumi.core.configs.params.judge_params import JudgeResponseFormat
+
+    replies = [
+        "<judgment>Yes</judgment>",
+        "<judgment>Yes</judgment>",
+        "<judgment>No</judgment>",
+        "<judgment>Maybe</judgment>",
+    ]
+    outputs = [
+        JudgeOutput.from_raw_output(
+            raw_output=reply,
+            response_format=JudgeResponseFormat.XML,
+            output_fields=[_field("judgment")],
+        )
+        for reply in replies
+    ]
+    out = _run(app, outputs)
+
+    # 2 of 4 would count the garbled row as a fail. Like any other row without a
+    # score, it shows N/A, and the overall score is withheld.
+    assert "Overall Score: 50.00%" not in out
+    assert "Overall Score" not in out
+    assert "N/A" in out
+
+
 def test_render_rule_based_shape(app):
     """A single 'judgment' field and no explanation still renders."""
     out = _run(app, [_output({"judgment": True}, {"judgment": 1.0})])
