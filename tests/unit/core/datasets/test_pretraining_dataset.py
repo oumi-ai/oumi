@@ -294,3 +294,31 @@ def test_no_eos_token_required_when_append_concat_token_disabled():
         append_concat_token=False,
     )
     assert dataset.concat_token_id is None
+
+
+@pytest.mark.parametrize("skip_last", [False, True])
+@pytest.mark.parametrize("seq_length", [1, 4, 7, 100])
+def test_iter_packs_all_tokens_in_order(tokenizer, seq_length, skip_last):
+    documents = [list(range(n)) for n in (50, 0, 3, 7, 8, 1)]
+    dataset = TestDataset(
+        tokenizer=tokenizer,
+        dataset_name="dummy_path",
+        seq_length=seq_length,
+        skip_last=skip_last,
+        mock_data=[{"text": tokens} for tokens in documents],
+    )
+    dataset.transform = lambda sample: sample
+
+    expected = list(documents[0])
+    for tokens in documents[1:]:
+        # The concat token isn't added if the previous documents were fully used.
+        if len(expected) % seq_length != 0:
+            expected.append(tokenizer.eos_token_id)
+        expected.extend(tokens)
+    if skip_last:
+        expected = expected[: len(expected) // seq_length * seq_length]
+
+    samples = [sample["input_ids"].tolist() for sample in dataset]
+
+    assert [token for sample in samples for token in sample] == expected
+    assert all(len(sample) == seq_length for sample in samples[:-1])
