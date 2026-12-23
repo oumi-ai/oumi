@@ -19,9 +19,9 @@ rollout.n`` rows. A multi-turn episode can become several training rows, so verl
 takes more updates the more its episodes split. This takes the configured number
 and lets the rows per mini-batch vary.
 
-Remove once the pinned verl fixes the count itself, tracked in
-verl-project/verl#8099 (verl-project/verl#6025 is an open PR for it): its own
-``PPOTrainer._update_actor`` then sends ``num_mini_batch``.
+Remove once the pinned verl includes verl-project/verl#8201, and set
+``trainer.v1.mini_batch_mode: fixed_sample`` in the same change. verl's default
+mode still takes more updates when episodes split.
 """
 
 import functools
