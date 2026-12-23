@@ -102,6 +102,8 @@ def _load_defaults() -> DictConfig:
     OmegaConf.update(
         defaults, "reward.custom_reward_function.reward_kwargs", {}, force_add=True
     )
+    # oumi_verl_ext reads this in verl's trainer process.
+    OmegaConf.update(defaults, "oumi.per_episode_loss", False, force_add=True)
     OmegaConf.set_struct(defaults, True)
     _open_free_form_maps(defaults)
     return defaults
@@ -111,7 +113,8 @@ def merge_verl_config(*layers: Mapping[str, Any] | DictConfig) -> DictConfig:
     """Merges layers onto the pinned verl defaults; later layers win.
 
     Only maps that are empty in verl's defaults, and `reward_kwargs`, accept keys
-    verl doesn't define. Interpolations are left unresolved.
+    verl doesn't define. `oumi.per_episode_loss` is oumi's own setting, which verl
+    ignores. Interpolations are left unresolved.
 
     Args:
         layers: Settings to merge, in increasing precedence.

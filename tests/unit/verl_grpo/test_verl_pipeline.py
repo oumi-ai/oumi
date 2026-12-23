@@ -3,6 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pandas as pd
+import pytest
 import yaml
 from omegaconf import OmegaConf
 
@@ -102,6 +103,22 @@ def test_preprocess_leaves_single_turn_runs_unregistered(tmp_path):
     assert config.actor_rollout_ref.rollout.agent.agent_loop_config_path is None
     assert "rollouts_per_prompt" not in config.trainer.v1.sampler.sampler_kwargs
     assert config.trainer.v1.sampler.sync_refill_failed_groups is False
+
+
+def test_preprocess_passes_on_per_episode_loss_or_refuses_it(tmp_path):
+    path = _config(tmp_path)
+    assert _preprocess(path).oumi.per_episode_loss is False
+
+    config = yaml.safe_load(path.read_text())
+    overrides = config["training"]["verl_config_overrides"]
+    overrides["oumi"] = {"per_episode_loss": True}
+    path.write_text(yaml.safe_dump(config))
+    assert _preprocess(path).oumi.per_episode_loss is True
+
+    overrides["actor_rollout_ref"]["actor"] = {"loss_agg_mode": "seq-mean-token-mean"}
+    path.write_text(yaml.safe_dump(config))
+    with pytest.raises(ValueError, match="needs .*loss_agg_mode=token-mean"):
+        _preprocess(path)
 
 
 def test_postprocess_exports_the_latest_checkpoint(tmp_path):

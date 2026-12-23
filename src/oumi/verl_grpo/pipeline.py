@@ -35,6 +35,7 @@ from oumi.verl_grpo.config import merge_verl_config
 from oumi.verl_grpo.data import write_verl_parquet
 from oumi.verl_grpo.export import export_verl_checkpoint, latest_checkpoint_actor_dir
 from oumi.verl_grpo.layout import INDEX_FILENAME, prepare_for_verl
+from oumi_verl_ext.per_episode_loss import per_episode_loss_enabled
 
 
 def preprocess(config: TrainingConfig, *, init_model: Path | None = None) -> Path:
@@ -75,6 +76,8 @@ def preprocess(config: TrainingConfig, *, init_model: Path | None = None) -> Pat
             "trainer": {"default_local_dir": str(output_dir / "checkpoints")},
         },
     )
+    # Refuses a setting that can't take effect before verl's run starts.
+    per_episode_loss_enabled(verl_config)
     rollout = verl_config.actor_rollout_ref.rollout
     for split, path in parquet.items():
         write_verl_parquet(

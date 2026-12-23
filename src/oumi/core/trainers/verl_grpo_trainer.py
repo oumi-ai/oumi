@@ -671,6 +671,11 @@ class VerlGrpoTrainer(BaseTrainer):
         # 4. Apply user overrides
         overrides_config = OmegaConf.create(training_params.verl_config_overrides)
         config = cast(DictConfig, OmegaConf.merge(config, overrides_config))
+        if OmegaConf.select(config, "oumi.per_episode_loss"):
+            raise ValueError(
+                "oumi.per_episode_loss only works in runs prepared by "
+                "`python -m oumi.verl_grpo.pipeline`."
+            )
 
         # Pass the saved adapter to verl. lora_rank needs to be explicitly set for
         # vLLM rollout.
