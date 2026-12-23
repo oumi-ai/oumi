@@ -112,10 +112,11 @@ def test_preprocess_passes_on_per_episode_loss_or_refuses_it(tmp_path):
     config = yaml.safe_load(path.read_text())
     overrides = config["training"]["verl_config_overrides"]
     overrides["oumi"] = {"per_episode_loss": True}
+    overrides["actor_rollout_ref"]["actor"] = {"shuffle": True}
     path.write_text(yaml.safe_dump(config))
     assert _preprocess(path).oumi.per_episode_loss is True
 
-    overrides["actor_rollout_ref"]["actor"] = {"loss_agg_mode": "seq-mean-token-mean"}
+    overrides["actor_rollout_ref"]["actor"]["loss_agg_mode"] = "seq-mean-token-mean"
     path.write_text(yaml.safe_dump(config))
     with pytest.raises(ValueError, match="needs .*loss_agg_mode=token-mean"):
         _preprocess(path)

@@ -30,9 +30,12 @@ import torch
 from omegaconf import DictConfig, OmegaConf
 
 # Under other values verl would skip this patch, average the scaled advantages
-# another way, or use a loss that isn't proportional to them.
+# another way, or use a loss that isn't proportional to them. Without the shuffle,
+# rows stay in the order episodes finish. The first mini-batch then holds the short
+# episodes, and they count more, since verl divides by each mini-batch's own tokens.
 _REQUIRED_SETTINGS = {
     "trainer.use_v1": True,
+    "actor_rollout_ref.actor.shuffle": True,
     "actor_rollout_ref.actor.loss_agg_mode": "token-mean",
     "actor_rollout_ref.actor.policy_loss.loss_mode": "vanilla",
     "distillation.enabled": False,
