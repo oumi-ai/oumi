@@ -21,19 +21,24 @@ from typing import Any
 import numpy as np
 import torch
 from accelerate.utils import broadcast_object_list, is_peft_model
+from datasets import Dataset
 from datasets.fingerprint import Hasher
 from packaging.specifiers import SpecifierSet
 from torch.utils.data import DataLoader
 from tqdm import tqdm
+from transformers.trainer_pt_utils import LengthGroupedSampler
 from trl import DPOTrainer
 
 # The FSDP precompute overrides below copy private TRL and Transformers methods that
 # are unchanged across these ranges. Re-check them before widening a range.
 _FSDP_PRECOMPUTE_VERSIONS = {"transformers": ">=5.3,<5.17", "trl": ">=1.0,<1.7"}
 
-_TOKENIZED_DPO_COLUMN_SETS = (
-    frozenset(("prompt_ids", "chosen_ids", "rejected_ids")),
-    frozenset(("prompt_input_ids", "chosen_input_ids", "rejected_input_ids")),
+_TOKENIZED_DPO_COLUMNS = (
+    ("prompt_ids", "chosen_ids", "rejected_ids"),
+    ("prompt_input_ids", "chosen_input_ids", "rejected_input_ids"),
+)
+_TOKENIZED_DPO_COLUMN_SETS = tuple(
+    frozenset(columns) for columns in _TOKENIZED_DPO_COLUMNS
 )
 _OUMI_PROMPT_COLUMN = "messages"
 _TRL_PROMPT_COLUMN = "prompt"
@@ -258,3 +263,54 @@ class TrlDpoTrainer(DPOTrainer):
             dataset = dataset.rename_column(_OUMI_PROMPT_COLUMN, _TRL_PROMPT_COLUMN)
 
         return super()._prepare_dataset(dataset, processing_class, args, dataset_name)
+
+    def _get_train_sampler(self, train_dataset=None):
+        """Group pairs of similar length if requested, see `_get_pair_lengths`."""
+        dataset = self.train_dataset if train_dataset is None else train_dataset
+        lengths = self._get_pair_lengths(dataset)
+        if lengths is None:
+            return super()._get_train_sampler(train_dataset)
+        return LengthGroupedSampler(
+            self.args.train_batch_size * self.args.gradient_accumulation_steps,
+            dataset=dataset,  # pyright: ignore[reportArgumentType]
+            lengths=lengths,
+        )
+
+    def _get_eval_sampler(self, eval_dataset):
+        """Group pairs of similar length if requested, see `_get_pair_lengths`."""
+        lengths = self._get_pair_lengths(eval_dataset)
+        if lengths is None:
+            return super()._get_eval_sampler(eval_dataset)
+        seed = (
+            self.args.data_seed if self.args.data_seed is not None else self.args.seed
+        )
+        return LengthGroupedSampler(
+            self.args.eval_batch_size,
+            dataset=eval_dataset,  # pyright: ignore[reportArgumentType]
+            lengths=lengths,
+            generator=torch.Generator().manual_seed(seed),
+        )
+
+    def _get_pair_lengths(self, dataset) -> list[int] | None:
+        """Returns the length each pair is padded to, when grouping by length.
+
+        Transformers infers the lengths from an `input_ids` column, which tokenized
+        DPO datasets don't have, so `group_by_length` fails without them.
+        """
+        group_by_length = getattr(
+            self.args, "train_sampling_strategy", None
+        ) == "group_by_length" or getattr(self.args, "group_by_length", False)
+        if not group_by_length or not isinstance(dataset, Dataset):
+            return None
+
+        column_names = set(dataset.column_names)
+        for prompt, chosen, rejected in _TOKENIZED_DPO_COLUMNS:
+            if {prompt, chosen, rejected} <= column_names:
+                # The collator pads the chosen and rejected completions together.
+                return [
+                    len(p) + max(len(c), len(r))
+                    for p, c, r in zip(
+                        dataset[prompt], dataset[chosen], dataset[rejected]
+                    )
+                ]
+        return None
