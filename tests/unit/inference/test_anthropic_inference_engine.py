@@ -59,6 +59,98 @@ def test_convert_conversation_to_api_input(anthropic_engine):
     assert "cache_control" not in result
 
 
+def test_convert_conversation_list_system_message_to_text_blocks(anthropic_engine):
+    conversation = Conversation(
+        messages=[
+            Message(
+                role=Role.SYSTEM,
+                content=[
+                    ContentItem(type=Type.TEXT, content="Be terse."),
+                    ContentItem(type=Type.TEXT, content="Answer in English."),
+                ],
+            ),
+            Message(content="User message", role=Role.USER),
+        ]
+    )
+    generation_params = GenerationParams(max_new_tokens=100)
+
+    result = anthropic_engine._convert_conversation_to_api_input(
+        conversation, generation_params, anthropic_engine._model_params
+    )
+
+    assert result["system"] == [
+        {"type": "text", "text": "Be terse."},
+        {"type": "text", "text": "Answer in English."},
+    ]
+
+
+def test_infer_partial_sends_list_system_message_as_text_blocks():
+    api_url = "http://localhost/v1/messages"
+    engine = AnthropicInferenceEngine(
+        model_params=ModelParams(model_name="claude-3"),
+        remote_params=RemoteParams(api_key="test_api_key", api_url=api_url),
+    )
+    conversation = Conversation(
+        messages=[
+            Message(
+                role=Role.SYSTEM,
+                content=[ContentItem(type=Type.TEXT, content="Be terse.")],
+            ),
+            Message(content="User message", role=Role.USER),
+        ]
+    )
+    response = {
+        "content": [{"type": "text", "text": "Hi"}],
+        "stop_reason": "end_turn",
+        "type": "message",
+        "model": "claude-3",
+        "usage": {"input_tokens": 10, "output_tokens": 1},
+    }
+
+    with aioresponses() as mocked_api:
+        mocked_api.post(api_url, status=200, payload=response)
+        result = engine.infer_partial([conversation])
+
+    assert result.failures == {}
+    [request] = [call for calls in mocked_api.requests.values() for call in calls]
+    sent = request.kwargs["json"]
+    assert sent["system"] == [{"type": "text", "text": "Be terse."}]
+    json.dumps(sent)
+
+
+def test_infer_partial_fails_image_in_system_message_without_retrying():
+    api_url = "http://localhost/v1/messages"
+    engine = AnthropicInferenceEngine(
+        model_params=ModelParams(model_name="claude-3"),
+        remote_params=RemoteParams(api_key="test_api_key", api_url=api_url),
+    )
+    conversation = Conversation(
+        messages=[
+            Message(
+                role=Role.SYSTEM,
+                content=[
+                    ContentItem(type=Type.TEXT, content="Describe this."),
+                    ContentItem(
+                        type=Type.IMAGE_URL, content="https://example.com/a.png"
+                    ),
+                ],
+            ),
+            Message(content="User message", role=Role.USER),
+        ]
+    )
+
+    with aioresponses() as mocked_api, patch("asyncio.sleep") as mock_sleep:
+        mocked_api.post(api_url, status=200, payload={}, repeat=True)
+        result = engine.infer_partial([conversation])
+
+    failure = result.failures[0]
+    assert failure.error_type == InferenceErrorType.CONFIG
+    assert not failure.is_retryable
+    assert "only support text content, got: image_url" in failure.error_message
+    assert mocked_api.requests == {}
+    mock_sleep.assert_not_called()
+
+
 @pytest.mark.parametrize("ttl", ["5m", "1h"])
 def test_convert_conversation_sets_prompt_cache_ttl(anthropic_engine, ttl):
     conversation = Conversation(messages=[Message(content="hi", role=Role.USER)])
