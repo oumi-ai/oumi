@@ -1,5 +1,6 @@
 from types import ModuleType, SimpleNamespace
 
+import numpy as np
 import pytest
 from omegaconf import OmegaConf
 
@@ -87,14 +88,18 @@ def test_multi_turn_runs_take_the_configured_number_of_updates(run, count):
         }
 
 
-def test_every_update_has_real_rows():
-    # Each of the 2 GPUs has 5 real rows, then 3 padding rows, for 4 updates.
-    tags = ([{"is_padding": False}] * 5 + [{"is_padding": True}] * 3) * 2
+def test_every_update_has_a_real_row():
+    # Each of the 2 GPUs has 2 real rows, then 6 padding rows. These 4 real rows are
+    # the fewest that can cover 4 updates, so the GPUs must fill different ones.
+    tags = [{"row": row, "is_padding": row % 8 >= 2} for row in range(16)]
 
     batch = _patched_trainer()._balance_batch(_Batch(16, tags), {})
 
-    padding = [tag["is_padding"] for tag in batch.tags]
-    assert padding == [False, False, *[False, True] * 3] * 2
+    # Each GPU keeps its own 8 rows and cuts them into 4 updates, in order.
+    rows = np.array([tag["row"] for tag in batch.tags]).reshape(2, 8)
+    assert np.sort(rows).tolist() == [[*range(8)], [*range(8, 16)]]
+    real_rows = (rows % 8 < 2).reshape(2, 4, 2).sum(axis=(0, 2))
+    assert real_rows.tolist() == [1, 1, 1, 1]
 
 
 @pytest.mark.parametrize(
@@ -108,7 +113,9 @@ def test_every_update_has_real_rows():
 )
 def test_other_runs_keep_verl_s_mini_batches(run, warnings, caplog):
     trainer = _patched_trainer(**run)
+    tags = [{"is_padding": row >= 60} for row in range(64)]
 
     assert trainer._get_required_batch_multiple(dp_size=2) == VERL_MULTIPLE
+    assert trainer._balance_batch(_Batch(64, tags), {}).tags == tags
     assert trainer._update_actor(_Batch(64), {}).extra_info == VERL_SETTINGS
     assert caplog.text.count("add actor updates") == warnings

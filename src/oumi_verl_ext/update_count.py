@@ -25,6 +25,7 @@ verl-project/verl#8099 (verl-project/verl#6025 is an open PR for it): its own
 """
 
 import functools
+import itertools
 import logging
 import math
 from types import ModuleType
@@ -56,18 +57,23 @@ def _fixed_update_count(trainer) -> int | None:
 
 
 def _spread_padding(tags: list[dict], gpus: int, count: int) -> list[int]:
-    """Returns a row order that shares each GPU's padding rows among its updates.
+    """Returns a row order that shares the padding rows evenly among the updates.
 
     verl puts them last, which can leave the last updates with no real rows.
     """
+    rows_per_update = len(tags) // (gpus * count)  # On one GPU.
     order: list[int] = []
+    placed = 0
     for rows in np.split(np.arange(len(tags)), gpus):
         is_padding = np.array([tags[row].get("is_padding", False) for row in rows])
-        real = np.array_split(rows[~is_padding], count)
-        # array_split makes the first parts larger. Reversing one side evens them out.
-        padding = np.array_split(rows[is_padding], count)[::-1]
-        for update in zip(real, padding):
-            order.extend(np.concatenate(update).tolist())
+        real = iter(rows[~is_padding].tolist())
+        padding = np.array_split(rows[is_padding], count)
+        # Start at the update after the last GPU's, so their padding doesn't line up.
+        start = placed % count
+        placed += is_padding.sum()
+        for part in padding[-start:] + padding[:-start]:
+            order.extend(itertools.islice(real, rows_per_update - len(part)))
+            order.extend(part.tolist())
     return order
 
 
