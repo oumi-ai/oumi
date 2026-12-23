@@ -48,6 +48,14 @@ def train(
             rich_help_panel="Options",
         ),
     ] = False,
+    check_rewards: Annotated[
+        bool,
+        typer.Option(
+            "--check-rewards",
+            help="Score a few completions with the GRPO reward functions, then exit.",
+            rich_help_panel="Options",
+        ),
+    ] = False,
     level: Annotated[
         cli_utils.LogLevel | None,
         typer.Option(
@@ -160,6 +168,7 @@ def train(
         ctx: The Typer context object.
         config: Path to the configuration file for training.
         list_configs: List all available training configs.
+        check_rewards: Check the GRPO reward functions instead of training.
         level: The logging level for the specified command.
         verbose: Enable verbose logging with additional debug information.
         model_name: Model name or HuggingFace path.
@@ -221,6 +230,13 @@ def train(
     set_random_seeds(
         parsed_config.training.seed, parsed_config.training.use_deterministic
     )
+
+    if check_rewards:
+        from oumi.utils.grpo_reward_check import check_rewards as run_reward_check
+
+        typer.echo(run_reward_check(parsed_config).to_text())
+        device_cleanup()
+        return
 
     # Run training
     oumi_train(parsed_config, verbose=verbose)
