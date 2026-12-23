@@ -19,6 +19,7 @@ import pytest
 import trl
 from transformers.trainer_pt_utils import AcceleratorConfig
 
+from oumi.core.configs.params.grpo_params import GrpoParams
 from oumi.core.configs.params.training_params import TrainerType, TrainingParams
 from oumi.exceptions import OumiConfigError
 
@@ -202,6 +203,23 @@ def test_trainer_kwargs_accelerator_config_must_be_dict():
 
     with pytest.raises(OumiConfigError, match="must be a dict, got str"):
         params.to_hf()
+
+
+@patch("oumi.core.configs.params.grpo_params.is_trl_v0_28_or_later", return_value=True)
+def test_max_prompt_length_rejected_for_trl_grpo_on_trl_0_28(_mock):
+    params = TrainingParams(
+        trainer_type=TrainerType.TRL_GRPO, grpo=GrpoParams(max_prompt_length=128)
+    )
+
+    with pytest.raises(OumiConfigError, match="max_prompt_length is not supported"):
+        params.to_hf()
+
+
+@patch("oumi.core.configs.params.grpo_params.is_trl_v0_28_or_later", return_value=False)
+def test_max_prompt_length_passed_to_trl_before_0_28(_mock):
+    params = GrpoParams(max_prompt_length=128)
+
+    assert params.to_hf_trainer_kwargs()["max_prompt_length"] == 128
 
 
 @pytest.mark.parametrize("trainer_type", [TrainerType.TRL_GRPO, TrainerType.VERL_GRPO])
