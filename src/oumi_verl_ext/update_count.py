@@ -32,61 +32,60 @@ from types import ModuleType
 logger = logging.getLogger(__name__)
 
 
-def patch_update_count(trainer_base: ModuleType) -> None:
-    """Makes ``PPOTrainer`` cut each multi-turn batch into a fixed number of updates.
+@functools.cache  # The config doesn't change, and the warning shows once.
+def _fixed_update_count(trainer) -> int | None:
+    """Returns the updates to take per batch, or None to keep verl's mini-batches."""
+    config = trainer.config.actor_rollout_ref
+    # A critic's mini-batches need verl's padding.
+    if not config.rollout.multi_turn.enable or trainer.use_critic:
+        return None
+    # Without dynamic batch sizes, verl fails when a mini-batch doesn't split into
+    # whole micro-batches. verl requires the rollout's setting to match the actor's.
+    if not (config.actor.use_dynamic_bsz and config.ref.log_prob_use_dynamic_bsz):
+        logger.warning(
+            "Episodes that split into several rows add actor updates in this run. "
+            "To keep the configured number, set actor.use_dynamic_bsz and "
+            "ref.log_prob_use_dynamic_bsz."
+        )
+        return None
+    # verl's async trainers split a step's prompts over several batches.
+    prompts = trainer.config.data.train_batch_size / trainer.parameter_sync_step
+    return math.ceil(prompts / config.actor.ppo_mini_batch_size)
 
-    The count is what verl takes when every episode is one row. Single-turn runs
-    and runs with a critic, whose mini-batches need verl's padding, keep verl's
-    mini-batches. So do runs without dynamic batch sizes, since verl fails when a
-    mini-batch doesn't split into whole micro-batches.
-    """
+
+def _send_with_count(send, count: int, batch):
+    """Sends a batch to the workers with an update count, not a mini-batch size."""
+    del batch.extra_info["mini_batch_size"]
+    batch.extra_info["num_mini_batch"] = count
+    # The seq-mean loss modes divide by the rows in a mini-batch.
+    batch.extra_info["global_batch_size"] = len(batch) // count
+    return send(batch)
+
+
+def patch_update_count(trainer_base: ModuleType) -> None:
+    """Makes ``PPOTrainer`` cut each multi-turn batch into a fixed number of updates."""
     trainer_class = trainer_base.PPOTrainer
-    verl_required_batch_multiple = trainer_class._get_required_batch_multiple
+    verl_batch_multiple = trainer_class._get_required_batch_multiple
     verl_update_actor = trainer_class._update_actor
 
-    @functools.cache  # The config doesn't change, and the warning shows once.
-    def fixed_update_count(trainer) -> int | None:
-        """Returns the updates per batch, or None to keep verl's mini-batches."""
-        config = trainer.config.actor_rollout_ref
-        if not config.rollout.multi_turn.enable or trainer.use_critic:
-            return None
-        # verl requires the rollout's setting to match the actor's.
-        if not (config.actor.use_dynamic_bsz and config.ref.log_prob_use_dynamic_bsz):
-            logger.warning(
-                "Episodes that split into several rows add actor updates in this run. "
-                "To keep the configured number, set actor.use_dynamic_bsz and "
-                "ref.log_prob_use_dynamic_bsz."
-            )
-            return None
-        # verl's async trainers split a step's prompts over several batches.
-        prompts = trainer.config.data.train_batch_size / trainer.parameter_sync_step
-        return math.ceil(prompts / config.actor.ppo_mini_batch_size)
-
-    def get_required_batch_multiple(self, dp_size):
-        count = fixed_update_count(self)
+    def batch_multiple(self, dp_size):
+        count = _fixed_update_count(self)
         if count is None:
-            return verl_required_batch_multiple(self, dp_size)
+            return verl_batch_multiple(self, dp_size)
         return dp_size * count
 
     def update_actor(self, batch, metrics):
-        count = fixed_update_count(self)
+        count = _fixed_update_count(self)
         if count is None:
             return verl_update_actor(self, batch, metrics)
+        # verl sets the mini-batch size just before it calls the workers, so this
+        # replaces it on the way there.
         workers = self.actor_rollout_wg
         send = workers.update_actor
+        workers.update_actor = functools.partial(_send_with_count, send, count)
+        batch = verl_update_actor(self, batch, metrics)
+        workers.update_actor = send
+        return batch
 
-        def send_with_fixed_count(batch):
-            del batch.extra_info["mini_batch_size"]
-            batch.extra_info["num_mini_batch"] = count
-            # The seq-mean loss modes divide by the rows in a mini-batch.
-            batch.extra_info["global_batch_size"] = len(batch) // count
-            return send(batch)
-
-        workers.update_actor = send_with_fixed_count
-        try:
-            return verl_update_actor(self, batch, metrics)
-        finally:
-            workers.update_actor = send
-
-    trainer_class._get_required_batch_multiple = get_required_batch_multiple
+    trainer_class._get_required_batch_multiple = batch_multiple
     trainer_class._update_actor = update_actor

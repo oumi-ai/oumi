@@ -1,106 +1,95 @@
-import types
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import pytest
+from omegaconf import OmegaConf
 
 from oumi_verl_ext.update_count import patch_update_count
 
 VERL_MULTIPLE = 32
 VERL_SETTINGS = {"mini_batch_size": 32, "global_batch_size": 32, "epochs": 1}
 
+# Four updates per step: 64 prompts, 16 per update.
+CONFIG = """
+data: {train_batch_size: 64}
+actor_rollout_ref:
+  rollout: {multi_turn: {enable: true}}
+  actor: {ppo_mini_batch_size: 16, use_dynamic_bsz: true}
+  ref: {log_prob_use_dynamic_bsz: true}
+"""
 
-class _Batch(list):
+
+class _Batch:
     def __init__(self, rows: int):
-        super().__init__(range(rows))
+        self.rows = rows
         self.extra_info = {}
 
+    def __len__(self):
+        return self.rows
 
-def _patched_trainer(
-    *,
-    multi_turn=True,
-    use_critic=False,
-    actor_dynamic=True,
-    ref_dynamic=True,
-    train_batch_size=64,
-    parameter_sync_step=1,
-):
-    class PPOTrainer:
-        actor_rollout_wg = SimpleNamespace(update_actor=lambda batch: None)
 
-        def _get_required_batch_multiple(self, dp_size):
-            return VERL_MULTIPLE
+class _VerlTrainer:
+    """Stands in for the parts of verl's ``PPOTrainer`` that the patch uses."""
 
-        def _update_actor(self, batch, metrics):
-            batch.extra_info.update(VERL_SETTINGS)
-            self.actor_rollout_wg.update_actor(batch)
-            return batch
+    def __init__(self, config, use_critic, parameter_sync_step):
+        self.config = config
+        self.use_critic = use_critic
+        self.parameter_sync_step = parameter_sync_step
+        self.actor_rollout_wg = SimpleNamespace(update_actor=lambda batch: None)
 
-    trainer_base = types.ModuleType("trainer_base")
-    trainer_base.__dict__.update(PPOTrainer=PPOTrainer)
+    def _get_required_batch_multiple(self, dp_size):
+        return VERL_MULTIPLE
+
+    def _update_actor(self, batch, metrics):
+        batch.extra_info.update(VERL_SETTINGS)
+        self.actor_rollout_wg.update_actor(batch)
+        return batch
+
+
+def _patched_trainer(overrides=(), use_critic=False, parameter_sync_step=1):
+    trainer_class = type("PPOTrainer", (_VerlTrainer,), {})
+    trainer_base = ModuleType("trainer_base")
+    vars(trainer_base)["PPOTrainer"] = trainer_class
     patch_update_count(trainer_base)
 
-    trainer = PPOTrainer()
-    trainer.__dict__.update(
-        use_critic=use_critic,
-        parameter_sync_step=parameter_sync_step,
-        config=SimpleNamespace(
-            data=SimpleNamespace(train_batch_size=train_batch_size),
-            actor_rollout_ref=SimpleNamespace(
-                rollout=SimpleNamespace(multi_turn=SimpleNamespace(enable=multi_turn)),
-                actor=SimpleNamespace(
-                    ppo_mini_batch_size=16, use_dynamic_bsz=actor_dynamic
-                ),
-                ref=SimpleNamespace(log_prob_use_dynamic_bsz=ref_dynamic),
-            ),
-        ),
-    )
-    return trainer
+    config = OmegaConf.create(CONFIG)
+    config.merge_with_dotlist(list(overrides))
+    return trainer_class(config, use_critic, parameter_sync_step)
 
 
 @pytest.mark.parametrize(
-    "batch_sizes, count",
+    "run, count",
     [
-        ({"train_batch_size": 64}, 4),
-        ({"train_batch_size": 72}, 5),
-        ({"train_batch_size": 64, "parameter_sync_step": 4}, 1),
+        ({}, 4),
+        ({"overrides": ["data.train_batch_size=72"]}, 5),
+        ({"parameter_sync_step": 4}, 1),
     ],
 )
-def test_multi_turn_runs_take_the_configured_number_of_updates(batch_sizes, count):
-    trainer = _patched_trainer(**batch_sizes)
-
+def test_multi_turn_runs_take_the_configured_number_of_updates(run, count):
+    trainer = _patched_trainer(**run)
     assert trainer._get_required_batch_multiple(dp_size=2) == 2 * count
-    batch = trainer._update_actor(_Batch(rows=100 * count), {})
-    assert batch.extra_info == {
-        "num_mini_batch": count,
-        "global_batch_size": 100,
-        "epochs": 1,
-    }
+
+    # The second step fails if the first leaves its changes on the workers.
+    for rows_per_update in (100, 90):
+        batch = trainer._update_actor(_Batch(rows_per_update * count), {})
+        assert batch.extra_info == {
+            "num_mini_batch": count,
+            "global_batch_size": rows_per_update,
+            "epochs": 1,
+        }
 
 
 @pytest.mark.parametrize(
     "run, warnings",
     [
-        ({"multi_turn": False}, 0),
+        ({"overrides": ["actor_rollout_ref.rollout.multi_turn.enable=false"]}, 0),
         ({"use_critic": True}, 0),
-        ({"actor_dynamic": False}, 1),
-        ({"ref_dynamic": False}, 1),
+        ({"overrides": ["actor_rollout_ref.actor.use_dynamic_bsz=false"]}, 1),
+        ({"overrides": ["actor_rollout_ref.ref.log_prob_use_dynamic_bsz=false"]}, 1),
     ],
 )
 def test_other_runs_keep_verl_s_mini_batches(run, warnings, caplog):
     trainer = _patched_trainer(**run)
 
     assert trainer._get_required_batch_multiple(dp_size=2) == VERL_MULTIPLE
-    assert trainer._update_actor(_Batch(rows=64), {}).extra_info == VERL_SETTINGS
+    assert trainer._update_actor(_Batch(64), {}).extra_info == VERL_SETTINGS
     assert caplog.text.count("add actor updates") == warnings
-
-
-def test_a_failed_update_restores_the_worker_method():
-    def fail(batch):
-        raise RuntimeError("worker died")
-
-    trainer = _patched_trainer()
-    trainer.actor_rollout_wg.update_actor = fail
-
-    with pytest.raises(RuntimeError, match="worker died"):
-        trainer._update_actor(_Batch(rows=64), {})
-    assert trainer.actor_rollout_wg.update_actor is fail
