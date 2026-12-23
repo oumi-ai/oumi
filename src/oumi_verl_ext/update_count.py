@@ -29,6 +29,8 @@ import logging
 import math
 from types import ModuleType
 
+import numpy as np
+
 logger = logging.getLogger(__name__)
 
 
@@ -53,6 +55,22 @@ def _fixed_update_count(trainer) -> int | None:
     return math.ceil(prompts / config.actor.ppo_mini_batch_size)
 
 
+def _spread_padding(tags: list[dict], gpus: int, count: int) -> list[int]:
+    """Returns a row order that shares each GPU's padding rows among its updates.
+
+    verl puts them last, which can leave the last updates with no real rows.
+    """
+    order: list[int] = []
+    for rows in np.split(np.arange(len(tags)), gpus):
+        is_padding = np.array([tags[row].get("is_padding", False) for row in rows])
+        real = np.array_split(rows[~is_padding], count)
+        # array_split makes the first parts larger. Reversing one side evens them out.
+        padding = np.array_split(rows[is_padding], count)[::-1]
+        for update in zip(real, padding):
+            order.extend(np.concatenate(update).tolist())
+    return order
+
+
 def _send_with_count(send, count: int, batch):
     """Sends a batch to the workers with an update count, not a mini-batch size."""
     del batch.extra_info["mini_batch_size"]
@@ -66,6 +84,7 @@ def patch_update_count(trainer_base: ModuleType) -> None:
     """Makes ``PPOTrainer`` cut each multi-turn batch into a fixed number of updates."""
     trainer_class = trainer_base.PPOTrainer
     verl_batch_multiple = trainer_class._get_required_batch_multiple
+    verl_balance_batch = trainer_class._balance_batch
     verl_update_actor = trainer_class._update_actor
 
     def batch_multiple(self, dp_size):
@@ -73,6 +92,14 @@ def patch_update_count(trainer_base: ModuleType) -> None:
         if count is None:
             return verl_batch_multiple(self, dp_size)
         return dp_size * count
+
+    def balance_batch(self, batch, metrics):
+        batch = verl_balance_batch(self, batch, metrics)
+        count = _fixed_update_count(self)
+        if count is not None:
+            gpus = max(self.actor_rollout_wg._dispatch_info["actor"]) + 1
+            batch.reorder(_spread_padding(batch.tags, gpus, count))
+        return batch
 
     def update_actor(self, batch, metrics):
         count = _fixed_update_count(self)
@@ -88,4 +115,5 @@ def patch_update_count(trainer_base: ModuleType) -> None:
         return batch
 
     trainer_class._get_required_batch_multiple = batch_multiple
+    trainer_class._balance_batch = balance_batch
     trainer_class._update_actor = update_actor

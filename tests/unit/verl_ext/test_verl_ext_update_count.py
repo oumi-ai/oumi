@@ -19,12 +19,16 @@ actor_rollout_ref:
 
 
 class _Batch:
-    def __init__(self, rows: int):
+    def __init__(self, rows: int, tags=()):
         self.rows = rows
+        self.tags = list(tags)
         self.extra_info = {}
 
     def __len__(self):
         return self.rows
+
+    def reorder(self, indexes):
+        self.tags = [self.tags[index] for index in indexes]
 
 
 class _VerlTrainer:
@@ -34,10 +38,15 @@ class _VerlTrainer:
         self.config = config
         self.use_critic = use_critic
         self.parameter_sync_step = parameter_sync_step
-        self.actor_rollout_wg = SimpleNamespace(update_actor=lambda batch: None)
+        self.actor_rollout_wg = SimpleNamespace(
+            update_actor=lambda batch: None, _dispatch_info={"actor": [0, 1]}
+        )
 
     def _get_required_batch_multiple(self, dp_size):
         return VERL_MULTIPLE
+
+    def _balance_batch(self, batch, metrics):
+        return batch
 
     def _update_actor(self, batch, metrics):
         batch.extra_info.update(VERL_SETTINGS)
@@ -76,6 +85,16 @@ def test_multi_turn_runs_take_the_configured_number_of_updates(run, count):
             "global_batch_size": rows_per_update,
             "epochs": 1,
         }
+
+
+def test_every_update_has_real_rows():
+    # Each of the 2 GPUs has 5 real rows, then 3 padding rows, for 4 updates.
+    tags = ([{"is_padding": False}] * 5 + [{"is_padding": True}] * 3) * 2
+
+    batch = _patched_trainer()._balance_batch(_Batch(16, tags), {})
+
+    padding = [tag["is_padding"] for tag in batch.tags]
+    assert padding == [False, False, *[False, True] * 3] * 2
 
 
 @pytest.mark.parametrize(
