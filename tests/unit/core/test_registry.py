@@ -1,6 +1,7 @@
 import re
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -369,6 +370,40 @@ def test_registry_get_all_initialization():
     assert len(REGISTRY._registry) == 0
     _ = REGISTRY.get_all(RegistryType.CLOUD)
     assert REGISTRY._initialized
+
+
+@pytest.mark.parametrize(
+    "registry_type,expected_modules",
+    [
+        (RegistryType.CLOUD, ["oumi.launcher"]),
+        (RegistryType.ENVIRONMENT, ["oumi.environments"]),
+        (RegistryType.SAMPLE_ANALYZER, []),
+        (
+            RegistryType.DATASET,
+            ["oumi.core.analyze", "oumi.datasets", "oumi.launcher", "oumi.models"],
+        ),
+    ],
+)
+def test_registry_only_imports_modules_for_type(registry_type, expected_modules):
+    with patch("oumi.core.registry.registry.importlib.import_module") as mock_import:
+        REGISTRY.get("foo", registry_type)
+        REGISTRY.get("foo", registry_type)
+
+    assert [call.args[0] for call in mock_import.call_args_list] == expected_modules
+
+
+def test_registry_imports_remaining_modules_for_other_types():
+    with patch("oumi.core.registry.registry.importlib.import_module") as mock_import:
+        REGISTRY.get("foo", RegistryType.CLOUD)
+        REGISTRY.get("foo", RegistryType.DATASET)
+
+    imported = [call.args[0] for call in mock_import.call_args_list]
+    assert sorted(imported) == [
+        "oumi.core.analyze",
+        "oumi.datasets",
+        "oumi.launcher",
+        "oumi.models",
+    ]
 
 
 def test_registry_user_classes(monkeypatch):
