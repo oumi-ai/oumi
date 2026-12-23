@@ -233,17 +233,44 @@ tuning:
 
 ### Custom Evaluation Metrics
 
-You can define custom evaluation metrics to optimize:
+You can define custom evaluation metrics to optimize. First, register an evaluation function that returns a value under the same name it is registered with:
+
+```python
+from oumi.core.registry import register_evaluation_function
+from oumi.core.types.conversation import Conversation, Message, Role
+
+QUESTIONS = {
+    "What is the capital of France?": "Paris",
+    "What color is the sky on a clear day?": "blue",
+}
+
+
+@register_evaluation_function("custom_metric")
+def custom_metric(inference_engine):
+    """Returns the fraction of questions that the tuned model answers correctly."""
+    conversations = [
+        Conversation(messages=[Message(role=Role.USER, content=question)])
+        for question in QUESTIONS
+    ]
+    responses = inference_engine.infer(conversations)
+    num_correct = sum(
+        answer in response.last_message().content
+        for answer, response in zip(QUESTIONS.values(), responses)
+    )
+    return {"custom_metric": num_correct / len(QUESTIONS)}
+```
+
+Then, list its name in `custom_eval_metrics`. To optimize for it, also add it to `evaluation_metrics`:
 
 ```yaml
 tuning:
-  evaluation_metrics: ["eval_loss", "eval_accuracy", "custom_metric"]
+  evaluation_metrics: ["eval_loss", "eval_mean_token_accuracy", "custom_metric"]
   evaluation_direction: ["minimize", "maximize", "maximize"]
 
-  custom_eval_metrics:
-    - name: "custom_metric"
-      function: "my_module.compute_custom_metric"
+  custom_eval_metrics: ["custom_metric"]
 ```
+
+To use your function with the `oumi tune` command, add its file to `OUMI_EXTRA_DEPS_FILE`, as described in {doc}`/user_guides/customization`. For more details on writing evaluation functions, see {doc}`/user_guides/evaluate/custom_evals`.
 
 ## Output and Results
 
