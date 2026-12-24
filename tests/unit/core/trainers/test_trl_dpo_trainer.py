@@ -425,6 +425,27 @@ def test_tokenize_decodes_tool_arguments_without_mutating_input():
     }
 
 
+def test_tokenize_passes_reasoning_as_thinking_to_templates_that_read_it():
+    trainer = object.__new__(TrlDpoTrainer)
+    trainer._is_vlm = False
+    processing_class = MagicMock()
+    # gpt-oss's template reads an assistant's reasoning only from `thinking`.
+    processing_class.chat_template = "{{ message.thinking }}"
+    processing_class.apply_chat_template.return_value = {"input_ids": [1]}
+    messages = [
+        {"role": "user", "content": "2+2?", "reasoning_content": None},
+        {"role": "assistant", "content": "4", "reasoning_content": "Add them."},
+    ]
+    original_messages = copy.deepcopy(messages)
+
+    trainer._tokenize(processing_class, messages)
+
+    assert messages == original_messages
+    rendered_messages = processing_class.apply_chat_template.call_args.args[0]
+    assert "thinking" not in rendered_messages[0]
+    assert rendered_messages[1]["thinking"] == "Add them."
+
+
 def test_tokenize_preserves_text_only_messages():
     trainer = object.__new__(TrlDpoTrainer)
     messages = [{"role": "assistant", "content": "Done."}]

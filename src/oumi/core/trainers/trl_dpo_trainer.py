@@ -27,6 +27,11 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 from trl import DPOTrainer
 
+from oumi.core.tokenizers.utils import (
+    chat_template_reads_thinking,
+    with_reasoning_as_thinking,
+)
+
 # The FSDP precompute overrides below copy private TRL and Transformers methods that
 # are unchanged across these ranges. Re-check them before widening a range.
 _FSDP_PRECOMPUTE_VERSIONS = {"transformers": ">=5.3,<5.17", "trl": ">=1.0,<1.7"}
@@ -226,9 +231,15 @@ class TrlDpoTrainer(DPOTrainer):
         return model, train_dataloader
 
     def _tokenize(self, processing_class, input, **kwargs):
-        """Decode serialized tool arguments immediately before rendering."""
+        """Shape conversational input for the chat template just before rendering.
+
+        Decodes serialized tool arguments, and passes reasoning as ``thinking`` to a
+        template that reads it from there (gpt-oss).
+        """
         if isinstance(input, list):
             input = _deserialize_tool_call_arguments(input)
+            if chat_template_reads_thinking(processing_class):
+                input = with_reasoning_as_thinking(input)
         return super()._tokenize(  # pyright: ignore[reportAttributeAccessIssue]
             processing_class, input, **kwargs
         )

@@ -14,7 +14,8 @@
 
 
 import functools
-from typing import Literal, NamedTuple
+import re
+from typing import Any, Literal, NamedTuple
 
 import numpy as np
 import transformers
@@ -196,6 +197,61 @@ def _describe_fallback_rendering(tokenizer: BaseTokenizer) -> str:
     return f"the canonical example record renders as:\n{rendered}"
 
 
+_THINKING_FIELD = re.compile(r"\.thinking\b|\[\s*['\"]thinking['\"]\s*\]")
+_REASONING_CONTENT_FIELD = re.compile(r"\breasoning_content\b")
+
+
+@functools.lru_cache(maxsize=16)
+def _reads_thinking_not_reasoning_content(chat_template: str) -> bool:
+    return bool(_THINKING_FIELD.search(chat_template)) and not bool(
+        _REASONING_CONTENT_FIELD.search(chat_template)
+    )
+
+
+def chat_template_reads_thinking(tokenizer: Any) -> bool:
+    """Returns whether the chat template takes a message's reasoning from ``thinking``.
+
+    Oumi stores reasoning in ``Message.reasoning_content``, the field most templates
+    read. gpt-oss's template instead renders its analysis channel from
+    ``message.thinking`` and never reads ``reasoning_content``, so reasoning in
+    training data is silently left out unless it is passed as ``thinking``. A
+    template that reads ``reasoning_content`` anywhere is left alone.
+    """
+    template = getattr(tokenizer, "chat_template", None)
+    if isinstance(template, dict):
+        template = "\n".join(t for t in template.values() if isinstance(t, str))
+    if not isinstance(template, str):
+        return False
+    return _reads_thinking_not_reasoning_content(template)
+
+
+def with_reasoning_as_thinking(messages: list[dict]) -> list[dict]:
+    """Returns the messages with each assistant ``reasoning_content`` as ``thinking``.
+
+    For chat templates that read ``thinking`` (see ``chat_template_reads_thinking``).
+    Messages are copied, not modified. A message that already has ``thinking`` keeps
+    it. An assistant message with tool calls *and* content keeps no ``thinking``:
+    gpt-oss renders that content as the step's analysis and raises when a tool-call
+    message has both, so such a step renders as it did before.
+
+    Returns the input list itself when no message changes.
+    """
+    result = []
+    changed = False
+    for message in messages:
+        reasoning = message.get("reasoning_content")
+        if (
+            message.get("role") == Role.ASSISTANT
+            and reasoning
+            and "thinking" not in message
+            and not (message.get("tool_calls") and message.get("content"))
+        ):
+            message = {**message, "thinking": reasoning}
+            changed = True
+        result.append(message)
+    return result if changed else messages
+
+
 def apply_chat_template_inputs(
     tokenizer: BaseTokenizer, conversation: Conversation
 ) -> tuple[Conversation | list[dict], list[dict] | None]:
@@ -205,21 +261,35 @@ def apply_chat_template_inputs(
     untouched, so that path is unchanged and never pays for a probe. On
     transformers>=5.23, which fails on a ``Conversation`` object, it is returned
     as the message dicts that earlier versions derived from the object.
+
+    For a template that reads reasoning from ``thinking`` (gpt-oss), messages
+    carrying ``reasoning_content`` are returned as dicts with ``thinking`` set too.
     """
     has_tool_calls = any(
         m.tool_calls for m in conversation.messages if m.role == Role.ASSISTANT
     )
+    copy_reasoning = chat_template_reads_thinking(tokenizer) and any(
+        m.reasoning_content for m in conversation.messages if m.role == Role.ASSISTANT
+    )
     if not conversation.tools and not has_tool_calls:
+        if copy_reasoning:
+            # The wire form, as on the tool path: a template that tests for a key
+            # (gpt-oss: `"tool_calls" in message`) must not see unset fields as None.
+            messages = conversation.to_dict()["messages"]
+            return with_reasoning_as_thinking(messages), None
         if is_transformers_v5_23_or_later():
             return [message.model_dump() for message in conversation.messages], None
         return conversation, None
 
     fmt = detect_chat_template_tool_format(tokenizer)
-    return create_chat_template_inputs(
+    messages, tools = create_chat_template_inputs(
         conversation,
         tool_arguments_format=fmt.arguments,
         content_format=fmt.content,
     )
+    if copy_reasoning:
+        messages = with_reasoning_as_thinking(messages)
+    return messages, tools
 
 
 #
