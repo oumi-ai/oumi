@@ -48,7 +48,8 @@ class GrpoParams(BaseParams):
     temperature: float = 0.9
     """Temperature for sampling.
 
-    The higher the temperature, the more random the completions.
+    The higher the temperature, the more random the completions. Must be positive.
+    Values above 1.0 can be used to keep more variety in the completions.
     """
 
     remove_unused_columns: bool = False
@@ -127,14 +128,11 @@ class GrpoParams(BaseParams):
                 "GrpoParams.num_generations must be positive. "
                 f"Actual: {self.num_generations}"
             )
-        if not (
-            math.isfinite(self.temperature)
-            and self.temperature >= 0.0
-            and self.temperature <= 1.0
-        ):
+        # TRL and verl divide the logits by the temperature to compute the log
+        # probabilities, so it must be positive.
+        if not (math.isfinite(self.temperature) and self.temperature > 0.0):
             raise OumiConfigError(
-                "GrpoParams.temperature must be within [0.0, 1.0] range. "
-                f"Actual: {self.temperature}"
+                f"GrpoParams.temperature must be positive. Actual: {self.temperature}"
             )
 
     def to_hf_trainer_kwargs(self) -> dict[str, Any]:
