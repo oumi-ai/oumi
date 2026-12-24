@@ -26,6 +26,7 @@ from oumi_verl_ext.group_filter import patch_min_group_eviction
 from oumi_verl_ext.grpo_metrics import patch_compute_metrics
 from oumi_verl_ext.scoring import patch_compute_score
 from oumi_verl_ext.tool_schemas import patch_length_filter
+from oumi_verl_ext.update_count import patch_update_count
 
 # The patches rely on verl internals, so any other version may silently skip them.
 _verl_version = importlib.metadata.version("verl")
@@ -36,6 +37,8 @@ _trainer_base = sys.modules.get("verl.trainer.ppo.v1.trainer_base")
 if _trainer_base is not None:
     patch_compute_metrics(_trainer_base)
     patch_min_group_eviction(sys.modules["verl.trainer.ppo.v1.replay_buffer"])
+    # Remove once verl's fixed_sample mode replaces it (see update_count.py).
+    patch_update_count(_trainer_base)
     # The trainer builds its datasets, filtering prompts by length, after this.
     patch_length_filter(sys.modules["verl.utils.dataset.rl_dataset"])
     # And starts its agent loop workers.
