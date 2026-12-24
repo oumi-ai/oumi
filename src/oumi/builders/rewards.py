@@ -47,7 +47,7 @@ def build_reward_functions(config: TrainingParams) -> list[Callable]:
           rubric_reward:
             judge_panel_path: "configs/.../judge_panel.yaml"
           gsm8k:
-            strict: true
+            method: flexible
     """
     if not config.reward_functions:
         return []

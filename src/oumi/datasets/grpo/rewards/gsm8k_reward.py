@@ -21,6 +21,12 @@ import re
 
 from oumi.core.registry import RegistryType, register
 
+# A number, without a trailing "." or "," (e.g. when it ends a sentence).
+_NUMBER_PATTERN = r"-?[0-9.,]*[0-9]"
+
+# Models often put markdown bold or a dollar sign between "####" and the answer.
+_STRICT_PATTERN = rf"####\s*\**\s*\$?\s*({_NUMBER_PATTERN})"
+
 
 def _extract_solution(solution_str, method="strict"):
     """Extract the solution from the response."""
@@ -28,25 +34,23 @@ def _extract_solution(solution_str, method="strict"):
 
     if method == "strict":
         # this also tests the formatting of the model
-        solutions = re.findall("#### (\\-?[0-9\\.\\,]+)", solution_str)
-        if len(solutions) == 0:
-            final_answer = None
-        else:
-            # take the last solution
-            final_answer = solutions[-1].replace(",", "").replace("$", "")
-    elif method == "flexible":
-        answer = re.findall("(\\-?[0-9\\.\\,]+)", solution_str)
-        final_answer = None
-        if len(answer) == 0:
-            # no reward is there is no answer
-            pass
-        else:
-            invalid_str = ["", "."]
-            # find the last number that is not '.'
-            for final_answer in reversed(answer):
-                if final_answer not in invalid_str:
-                    break
-    return final_answer
+        solutions = re.findall(_STRICT_PATTERN, solution_str)
+    else:
+        solutions = re.findall(_NUMBER_PATTERN, solution_str)
+
+    if len(solutions) == 0:
+        # no reward is there is no answer
+        return None
+    # take the last solution
+    return solutions[-1].replace(",", "")
+
+
+def _is_equal(answer: str, ground_truth: str) -> bool:
+    """Compares the answers as numbers, so that e.g. "72.00" matches "72"."""
+    try:
+        return float(answer) == float(ground_truth)
+    except ValueError:
+        return answer == ground_truth
 
 
 @register("gsm8k", RegistryType.REWARD_FUNCTION)
@@ -77,7 +81,7 @@ def gsm8k_reward(
     if answer is None:
         return 0
     else:
-        if answer == ground_truth:
+        if _is_equal(answer, ground_truth):
             return score
         else:
             return format_score
