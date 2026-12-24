@@ -18,6 +18,7 @@ from typing import Any
 
 from oumi.core.configs.params.base_params import BaseParams
 from oumi.exceptions import OumiConfigError
+from oumi.utils.packaging import is_trl_v0_28_or_later
 
 
 @dataclass
@@ -28,8 +29,11 @@ class GrpoParams(BaseParams):
     max_prompt_length: int | None = None
     """Maximum length of the prompt.
 
-    If the prompt is longer than this value, it will be truncated left.
-    If unspecified (`None`), both TRL and VERL default to 512.
+    For VERL_GRPO, this sets verl's `data.max_prompt_length`, which defaults to 512.
+
+    For TRL_GRPO, TRL 0.24 and 0.25 truncate longer prompts from the left (default
+    512), and 0.26 and 0.27 ignore it. TRL 0.28 removed it, so on 0.28 and later
+    setting it raises an error. Filter out long prompts in the dataset instead.
     """
 
     max_completion_length: int | None = None
@@ -143,6 +147,12 @@ class GrpoParams(BaseParams):
         if len(self.model_init_kwargs) > 0:
             result["model_init_kwargs"] = self.model_init_kwargs
         if self.max_prompt_length is not None:
+            if is_trl_v0_28_or_later():
+                raise OumiConfigError(
+                    "GrpoParams.max_prompt_length is not supported by TRL_GRPO with "
+                    "trl>=0.28, which removed it. Unset it and filter out long "
+                    "prompts in the dataset instead."
+                )
             result["max_prompt_length"] = self.max_prompt_length
         if self.max_completion_length is not None:
             result["max_completion_length"] = self.max_completion_length
