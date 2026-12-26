@@ -181,3 +181,63 @@ def test_indexable_value_with_empty_list():
     # Accessing any index should raise IndexError
     with pytest.raises(IndexError, match="out of range"):
         indexable[0]
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("Hello {user.name}!", {"user"}),
+        ("Item: {items[0]}", {"items"}),
+        ("{examples[0].prompt} / {examples[-1].response}", {"examples"}),
+        ("{rows[key]} {user}", {"rows", "user"}),
+    ],
+)
+def test_get_placeholders_with_nested_access(text, expected):
+    assert get_placeholders(text) == expected
+
+
+@pytest.mark.parametrize(
+    "template, expected",
+    [
+        ("Hello {user.name}!", "Hello {user.name}!"),
+        ("Item: {items[0]}", "Item: {items[0]}"),
+        (
+            "{examples[0].prompt} / {examples[-1].response}",
+            "{examples[0].prompt} / {examples[-1].response}",
+        ),
+        ("{rows[key]}", "{rows[key]}"),
+    ],
+)
+def test_resolve_placeholders_keeps_missing_nested_placeholders(template, expected):
+    assert resolve_placeholders(template, {}, missing_values_allowed=True) == expected
+
+
+def test_resolve_placeholders_partial_values_keeps_missing_nested_placeholders():
+    template = "{greeting} {user.name} and {items[0]}"
+    result = resolve_placeholders(
+        template, {"greeting": "Hi"}, missing_values_allowed=True
+    )
+    assert result == "Hi {user.name} and {items[0]}"
+
+
+def test_resolve_placeholders_missing_nested_placeholders_still_raise_when_disallowed():
+    for template in ("{user.name}", "{items[0]}", "{examples[0].prompt}"):
+        with pytest.raises(ValueError, match="Missing value for placeholder"):
+            resolve_placeholders(template, {})
+
+
+@pytest.mark.parametrize("template", ["{missing.__class__}", "{missing[0]:>10}"])
+def test_missing_nested_placeholders_still_refuse_unsafe_access(template):
+    with pytest.raises(ValueError, match="Unsupported placeholder"):
+        resolve_placeholders(template, {}, missing_values_allowed=True)
+    with pytest.raises(ValueError, match="Unsupported placeholder"):
+        get_placeholders(template)
+
+
+def test_placeholders_roundtrip_after_partial_resolution():
+    template = "{greeting} {user.name}: {items[0].field}"
+    partially_filled = resolve_placeholders(
+        template, {"greeting": "Hello"}, missing_values_allowed=True
+    )
+    assert partially_filled == "Hello {user.name}: {items[0].field}"
+    assert get_placeholders(partially_filled) == {"user", "items"}
