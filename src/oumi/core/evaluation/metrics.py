@@ -13,11 +13,198 @@
 # limitations under the License.
 
 from collections.abc import Callable
+import ctypes
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
 
 import numpy as np
 from sklearn.metrics import balanced_accuracy_score
 from sklearn.metrics import f1_score as sklearn_f1_score
 from sklearn.utils import resample
+
+_NYTRO_METRICS_ENV_VAR = "OUMI_NYTRO_METRICS_DIR"
+_NYTRO_MANIFEST_NAME = "bootstrap_metrics.native-manifest.json"
+_NYTRO_PYVIR_NAME = "bootstrap_metrics.pyvir"
+_NYTRO_PYRCERT_NAME = "bootstrap_metrics.pyrcert"
+_NYTRO_SYMBOL_NAME = "bootstrap_metrics_binary_f1_bacc_bootstrap_rt"
+_NYTRO_MAX_LEN = 100_000
+_NYTRO_MAX_N_ITER = 10_000
+_NYTRO_MAX_N_SAMPLES = 10_000
+_NYTRO_MAX_IDX_LEN = 10_000_000
+
+_NYTRO_CACHE: dict[str, tuple[ctypes.CDLL, Callable[..., int]]] = {}
+
+
+def _sha256_file(path: Path) -> str:
+    """Return the lowercase SHA-256 hex digest of a file."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _verify_file_sha256(path: Path, expected_sha256: str, label: str) -> None:
+    """Verify that a file exists and matches its expected SHA-256 digest."""
+    if not path.is_file():
+        raise FileNotFoundError(f"Missing Nytro {label} file: {path}")
+    actual = _sha256_file(path)
+    if not hmac.compare_digest(actual, expected_sha256.lower()):
+        raise RuntimeError(
+            f"SHA-256 mismatch for Nytro {label} file {path}: "
+            f"expected {expected_sha256}, got {actual}"
+        )
+
+
+def _get_nytro_bootstrap_fn() -> Callable[..., int] | None:
+    """Load and verify the optional Nytro bootstrap kernel if configured."""
+    metrics_dir_raw = os.environ.get(_NYTRO_METRICS_ENV_VAR)
+    if not metrics_dir_raw:
+        return None
+
+    metrics_dir = Path(metrics_dir_raw).resolve()
+    cache_key = str(metrics_dir)
+    cached = _NYTRO_CACHE.get(cache_key)
+    if cached is not None:
+        return cached[1]
+
+    manifest_path = metrics_dir / _NYTRO_MANIFEST_NAME
+    if not manifest_path.is_file():
+        raise FileNotFoundError(f"Missing Nytro manifest file: {manifest_path}")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if (
+        manifest.get("schema") != "nytro.native_lib.v1"
+        or manifest.get("module") != "bootstrap_metrics"
+    ):
+        raise RuntimeError(f"Invalid Nytro manifest: {manifest_path}")
+
+    _verify_file_sha256(
+        metrics_dir / _NYTRO_PYVIR_NAME,
+        str(manifest["pyvir_sha256"]),
+        "pyvir",
+    )
+    _verify_file_sha256(
+        metrics_dir / _NYTRO_PYRCERT_NAME,
+        str(manifest["pyrcert_sha256"]),
+        "pyrcert",
+    )
+    lib_path = metrics_dir / str(manifest["shared_lib"])
+    _verify_file_sha256(
+        lib_path,
+        str(manifest["shared_lib_sha256"]),
+        "shared_lib",
+    )
+
+    lib = ctypes.CDLL(str(lib_path))
+    fn = getattr(lib, _NYTRO_SYMBOL_NAME)
+    fn.argtypes = [
+        ctypes.POINTER(ctypes.c_int64),
+        ctypes.c_size_t,
+        ctypes.POINTER(ctypes.c_int64),
+        ctypes.c_size_t,
+        ctypes.POINTER(ctypes.c_int64),
+        ctypes.c_size_t,
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.c_size_t,
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.c_size_t,
+        ctypes.c_int64,
+        ctypes.c_int64,
+        ctypes.POINTER(ctypes.c_int64),
+    ]
+    fn.restype = ctypes.c_int
+
+    _NYTRO_CACHE[cache_key] = (lib, fn)
+    return fn
+
+
+def _as_binary_i64(values: list[int]) -> np.ndarray | None:
+    """Convert a 1D integer/bool sequence containing only {0, 1} to contiguous int64."""
+    arr = np.asarray(values)
+    if arr.ndim != 1 or not (
+        np.issubdtype(arr.dtype, np.integer) or arr.dtype == np.bool_
+    ):
+        return None
+    arr_i64 = np.ascontiguousarray(arr, dtype=np.int64)
+    if not np.all((arr_i64 == 0) | (arr_i64 == 1)):
+        return None
+    return arr_i64
+
+
+def _ci_from_scores(scores: np.ndarray | list[float], alpha: float) -> tuple[float, float]:
+    """Compute percentile confidence interval midpoint and half-width."""
+    lower_percentile = ((1.0 - alpha) / 2.0) * 100
+    upper_percentile = (alpha + ((1.0 - alpha) / 2.0)) * 100
+
+    lower_bound = max(0.0, float(np.percentile(scores, lower_percentile)))
+    upper_bound = min(1.0, float(np.percentile(scores, upper_percentile)))
+    midpoint = (upper_bound + lower_bound) / 2.0
+
+    return midpoint, upper_bound - midpoint
+
+
+def _try_nytro_bootstrap(
+    y_true: list[int],
+    y_pred: list[int],
+    alpha: float,
+    n_iter: int,
+    sample_prop: float,
+    metric: str,
+) -> tuple[float, float] | None:
+    """Run the verified Nytro bootstrap kernel for eligible binary {0, 1} inputs."""
+    fn = _get_nytro_bootstrap_fn()
+    if fn is None:
+        return None
+
+    n_data = len(y_true)
+    n_size = int(n_data * sample_prop)
+    if (
+        n_data < 1
+        or n_data > _NYTRO_MAX_LEN
+        or n_iter < 1
+        or n_iter > _NYTRO_MAX_N_ITER
+        or n_size < 1
+        or n_size > _NYTRO_MAX_N_SAMPLES
+        or n_iter * n_size > _NYTRO_MAX_IDX_LEN
+    ):
+        return None
+
+    yt = _as_binary_i64(y_true)
+    yp = _as_binary_i64(y_pred)
+    if yt is None or yp is None:
+        return None
+
+    # sklearn.metrics.balanced_accuracy_score omits absent classes; defer if only
+    # one class is present in y_true.
+    if metric == "bacc" and not (np.any(yt == 0) and np.any(yt == 1)):
+        return None
+
+    idx = np.ascontiguousarray(
+        np.random.randint(0, n_data, size=n_iter * n_size), dtype=np.int64
+    )
+    out_f1 = np.empty(n_iter, dtype=np.float64)
+    out_bacc = np.empty(n_iter, dtype=np.float64)
+    ret = ctypes.c_int64(0)
+
+    status = fn(
+        yt.ctypes.data_as(ctypes.POINTER(ctypes.c_int64)),
+        n_data,
+        yp.ctypes.data_as(ctypes.POINTER(ctypes.c_int64)),
+        n_data,
+        idx.ctypes.data_as(ctypes.POINTER(ctypes.c_int64)),
+        idx.size,
+        out_f1.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+        n_iter,
+        out_bacc.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+        n_iter,
+        n_iter,
+        n_size,
+        ctypes.byref(ret),
+    )
+    if status != 0 or ret.value != n_iter:
+        return None
+
+    scores = out_f1 if metric == "f1" else out_bacc
+    return _ci_from_scores(scores, alpha)
 
 
 class Metric:
@@ -84,6 +271,29 @@ def bootstrap(
     if not (0 < sample_prop <= 1):
         raise ValueError("`sample_prop` must be between 0 and 1.")
 
+    if metric_fn is balanced_accuracy_score:
+        nytro_result = _try_nytro_bootstrap(
+            y_true=y_true,
+            y_pred=y_pred,
+            alpha=alpha,
+            n_iter=n_iter,
+            sample_prop=sample_prop,
+            metric="bacc",
+        )
+        if nytro_result is not None:
+            return nytro_result
+    elif metric_fn is sklearn_f1_score:
+        nytro_result = _try_nytro_bootstrap(
+            y_true=y_true,
+            y_pred=y_pred,
+            alpha=alpha,
+            n_iter=n_iter,
+            sample_prop=sample_prop,
+            metric="f1",
+        )
+        if nytro_result is not None:
+            return nytro_result
+
     # Combine the true values and predictions into paired data points.
     data = list(zip(y_true, y_pred))
 
@@ -102,14 +312,7 @@ def bootstrap(
         scores.append(score)
 
     # Calculate the confidence interval.
-    lower_percentile = ((1.0 - alpha) / 2.0) * 100
-    upper_percentile = (alpha + ((1.0 - alpha) / 2.0)) * 100
-
-    lower_bound = max(0.0, float(np.percentile(scores, lower_percentile)))
-    upper_bound = min(1.0, float(np.percentile(scores, upper_percentile)))
-    midpoint = (upper_bound + lower_bound) / 2.0
-
-    return midpoint, upper_bound - midpoint
+    return _ci_from_scores(scores, alpha)
 
 
 def f1_score(
@@ -153,14 +356,27 @@ def f1_score(
     f1 = f1_fn(y_true=y_true, y_pred=y_pred)
     ci = None
     if populate_ci:
-        _, ci = bootstrap(
-            y_true=y_true,
-            y_pred=y_pred,
-            metric_fn=f1_fn,
-            alpha=alpha,
-            n_iter=n_iter,
-            sample_prop=sample_prop,
-        )
+        nytro_result = None
+        if average == "binary" and pos_label == 1:
+            nytro_result = _try_nytro_bootstrap(
+                y_true=y_true,
+                y_pred=y_pred,
+                alpha=alpha,
+                n_iter=n_iter,
+                sample_prop=sample_prop,
+                metric="f1",
+            )
+        if nytro_result is not None:
+            _, ci = nytro_result
+        else:
+            _, ci = bootstrap(
+                y_true=y_true,
+                y_pred=y_pred,
+                metric_fn=f1_fn,
+                alpha=alpha,
+                n_iter=n_iter,
+                sample_prop=sample_prop,
+            )
 
     return Metric(name="F1 Score", value=f1, ci=ci)
 
