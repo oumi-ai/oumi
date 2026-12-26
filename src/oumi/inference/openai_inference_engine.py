@@ -131,14 +131,17 @@ class OpenAIInferenceEngine(RemoteInferenceEngine):
             model_params=model_params,
         )
         if _requires_default_temperature(model_params.model_name):
-            # Omitted rather than pinned, so the API applies its own default.
-            temperature = api_input.pop("temperature", None)
-            if temperature is not None and temperature != 1.0:
-                logger.warning(
-                    "%r does not accept a custom temperature; omitting temperature=%s.",
-                    model_params.model_name,
-                    temperature,
-                )
+            # Omitted rather than pinned, so the API applies its own defaults.
+            for param in ("temperature", "top_p"):
+                value = api_input.pop(param, None)
+                if value is not None and value != 1.0:
+                    logger.warning(
+                        "%r does not accept a custom %s; omitting %s=%s.",
+                        model_params.model_name,
+                        param,
+                        param,
+                        value,
+                    )
         if api_input.get("tools") and model_params.model_name.startswith(
             _TOOLS_WITHOUT_REASONING_PREFIXES
         ):
