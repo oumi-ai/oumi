@@ -18,6 +18,8 @@ import hashlib
 import hmac
 import json
 import os
+import re
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -36,6 +38,8 @@ _NYTRO_MAX_N_ITER = 10_000
 _NYTRO_MAX_N_SAMPLES = 10_000
 _NYTRO_MAX_IDX_LEN = 10_000_000
 
+_NYTRO_SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+_NYTRO_CACHE_LOCK = threading.Lock()
 _NYTRO_CACHE: dict[
     str, tuple[ctypes.CDLL, Callable[..., int], Callable[..., int] | None]
 ] = {}
@@ -46,81 +50,98 @@ def _sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _verify_file_sha256(path: Path, expected_sha256: str, label: str) -> None:
-    """Verify that a file exists and matches its expected SHA-256 digest."""
-    if not path.is_file():
+def _validate_nytro_file(path: Path, base_dir: Path, label: str) -> Path:
+    """Verify that a Nytro artifact is a regular non-symlink file inside base_dir."""
+    if path.is_symlink():
+        raise RuntimeError(f"Symlink not allowed for Nytro {label} file: {path}")
+    resolved = path.resolve()
+    if not resolved.is_relative_to(base_dir):
+        raise RuntimeError(f"Nytro {label} file escapes metrics directory: {path}")
+    if not resolved.is_file():
         raise FileNotFoundError(f"Missing Nytro {label} file: {path}")
-    actual = _sha256_file(path)
-    if not hmac.compare_digest(actual, expected_sha256.lower()):
+    return resolved
+
+
+def _verify_file_sha256(
+    path: Path, base_dir: Path, expected_sha256: object, label: str
+) -> Path:
+    """Verify that a file is safely inside base_dir and matches its SHA-256 digest."""
+    if not isinstance(expected_sha256, str) or not _NYTRO_SHA256_RE.fullmatch(
+        expected_sha256
+    ):
+        raise RuntimeError(
+            f"Invalid SHA-256 digest for Nytro {label} file {path}: {expected_sha256!r}"
+        )
+    resolved = _validate_nytro_file(path, base_dir, label)
+    actual = _sha256_file(resolved)
+    if not hmac.compare_digest(actual.lower(), expected_sha256.lower()):
         raise RuntimeError(
             f"SHA-256 mismatch for Nytro {label} file {path}: "
             f"expected {expected_sha256}, got {actual}"
         )
+    return resolved
 
 
 def _get_nytro_bootstrap_fns() -> (
     tuple[Callable[..., int], Callable[..., int] | None] | None
 ):
     """Load and verify the optional Nytro bootstrap kernels if configured."""
-    metrics_dir_raw = os.environ.get(_NYTRO_METRICS_ENV_VAR)
+    metrics_dir_raw = os.environ.get(_NYTRO_METRICS_ENV_VAR, "").strip()
     if not metrics_dir_raw:
         return None
 
     metrics_dir = Path(metrics_dir_raw).resolve()
     cache_key = str(metrics_dir)
-    cached = _NYTRO_CACHE.get(cache_key)
-    if cached is not None:
-        return cached[1], cached[2]
+    with _NYTRO_CACHE_LOCK:
+        cached = _NYTRO_CACHE.get(cache_key)
+        if cached is not None:
+            return cached[1], cached[2]
 
-    manifest_path = metrics_dir / _NYTRO_MANIFEST_NAME
-    if not manifest_path.is_file():
-        raise FileNotFoundError(f"Missing Nytro manifest file: {manifest_path}")
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if (
-        manifest.get("schema") != "nytro.native_lib.v1"
-        or manifest.get("module") != "bootstrap_metrics"
-    ):
-        raise RuntimeError(f"Invalid Nytro manifest: {manifest_path}")
+        manifest_path = _validate_nytro_file(
+            metrics_dir / _NYTRO_MANIFEST_NAME, metrics_dir, "manifest"
+        )
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if (
+            not isinstance(manifest, dict)
+            or manifest.get("schema") != "nytro.native_lib.v1"
+            or manifest.get("module") != "bootstrap_metrics"
+        ):
+            raise RuntimeError(f"Invalid Nytro manifest: {manifest_path}")
 
-    _verify_file_sha256(
-        metrics_dir / _NYTRO_PYVIR_NAME,
-        str(manifest["pyvir_sha256"]),
-        "pyvir",
-    )
-    _verify_file_sha256(
-        metrics_dir / _NYTRO_PYRCERT_NAME,
-        str(manifest["pyrcert_sha256"]),
-        "pyrcert",
-    )
-    lib_path = metrics_dir / str(manifest["shared_lib"])
-    _verify_file_sha256(
-        lib_path,
-        str(manifest["shared_lib_sha256"]),
-        "shared_lib",
-    )
+        shared_lib = manifest.get("shared_lib")
+        if (
+            not isinstance(shared_lib, str)
+            or not shared_lib
+            or Path(shared_lib).name != shared_lib
+            or "/" in shared_lib
+            or "\\" in shared_lib
+        ):
+            raise RuntimeError(f"Invalid Nytro shared_lib filename: {shared_lib!r}")
 
-    lib = ctypes.CDLL(str(lib_path))
-    fn = getattr(lib, _NYTRO_SYMBOL_NAME)
-    fn.argtypes = [
-        ctypes.POINTER(ctypes.c_int64),
-        ctypes.c_size_t,
-        ctypes.POINTER(ctypes.c_int64),
-        ctypes.c_size_t,
-        ctypes.POINTER(ctypes.c_int64),
-        ctypes.c_size_t,
-        ctypes.POINTER(ctypes.c_double),
-        ctypes.c_size_t,
-        ctypes.POINTER(ctypes.c_double),
-        ctypes.c_size_t,
-        ctypes.c_int64,
-        ctypes.c_int64,
-        ctypes.POINTER(ctypes.c_int64),
-    ]
-    fn.restype = ctypes.c_int
+        _verify_file_sha256(
+            metrics_dir / _NYTRO_PYVIR_NAME,
+            metrics_dir,
+            manifest.get("pyvir_sha256"),
+            "pyvir",
+        )
+        _verify_file_sha256(
+            metrics_dir / _NYTRO_PYRCERT_NAME,
+            metrics_dir,
+            manifest.get("pyrcert_sha256"),
+            "pyrcert",
+        )
+        lib_path = _verify_file_sha256(
+            metrics_dir / shared_lib,
+            metrics_dir,
+            manifest.get("shared_lib_sha256"),
+            "shared_lib",
+        )
 
-    rng_fn = getattr(lib, _NYTRO_RNG_SYMBOL_NAME, None)
-    if rng_fn is not None:
-        rng_fn.argtypes = [
+        lib = ctypes.CDLL(str(lib_path))
+        fn = getattr(lib, _NYTRO_SYMBOL_NAME)
+        fn.argtypes = [
+            ctypes.POINTER(ctypes.c_int64),
+            ctypes.c_size_t,
             ctypes.POINTER(ctypes.c_int64),
             ctypes.c_size_t,
             ctypes.POINTER(ctypes.c_int64),
@@ -129,21 +150,38 @@ def _get_nytro_bootstrap_fns() -> (
             ctypes.c_size_t,
             ctypes.POINTER(ctypes.c_double),
             ctypes.c_size_t,
-            ctypes.POINTER(ctypes.c_double),
-            ctypes.c_size_t,
-            ctypes.POINTER(ctypes.c_double),
-            ctypes.c_size_t,
-            ctypes.POINTER(ctypes.c_double),
-            ctypes.c_size_t,
-            ctypes.c_int64,
             ctypes.c_int64,
             ctypes.c_int64,
             ctypes.POINTER(ctypes.c_int64),
         ]
-        rng_fn.restype = ctypes.c_int
+        fn.restype = ctypes.c_int
 
-    _NYTRO_CACHE[cache_key] = (lib, fn, rng_fn)
-    return fn, rng_fn
+        rng_fn = getattr(lib, _NYTRO_RNG_SYMBOL_NAME, None)
+        if rng_fn is not None:
+            rng_fn.argtypes = [
+                ctypes.POINTER(ctypes.c_int64),
+                ctypes.c_size_t,
+                ctypes.POINTER(ctypes.c_int64),
+                ctypes.c_size_t,
+                ctypes.POINTER(ctypes.c_double),
+                ctypes.c_size_t,
+                ctypes.POINTER(ctypes.c_double),
+                ctypes.c_size_t,
+                ctypes.POINTER(ctypes.c_double),
+                ctypes.c_size_t,
+                ctypes.POINTER(ctypes.c_double),
+                ctypes.c_size_t,
+                ctypes.POINTER(ctypes.c_double),
+                ctypes.c_size_t,
+                ctypes.c_int64,
+                ctypes.c_int64,
+                ctypes.c_int64,
+                ctypes.POINTER(ctypes.c_int64),
+            ]
+            rng_fn.restype = ctypes.c_int
+
+        _NYTRO_CACHE[cache_key] = (lib, fn, rng_fn)
+        return fn, rng_fn
 
 
 def _as_binary_i64(values: list[int]) -> np.ndarray | None:
@@ -203,10 +241,13 @@ def _try_nytro_bootstrap(
     if yt is None or yp is None:
         return None
 
-    # sklearn.metrics.balanced_accuracy_score omits absent classes; defer if only
-    # one class is present in y_true.
-    if metric == "bacc" and not (np.any(yt == 0) and np.any(yt == 1)):
-        return None
+    # sklearn.metrics.balanced_accuracy_score omits absent classes; defer when
+    # single-class resamples are possible with non-negligible probability.
+    if metric == "bacc":
+        n_pos = int(np.sum(yt))
+        min_c = min(n_pos, n_data - n_pos)
+        if min_c == 0 or (1.0 - min_c / n_data) ** n_size > 1e-6:
+            return None
 
     out_f1 = np.empty(n_iter, dtype=np.float64)
     out_bacc = np.empty(n_iter, dtype=np.float64)
