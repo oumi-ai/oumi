@@ -110,6 +110,24 @@ class GrpoParams(BaseParams):
     trl's GRPO trainer. This field is ignored if not using trl' GRPO trainer. If not
     specified, the default rollout function will be used."""
 
+    environment_config_path: str | None = None
+    """Path to an Oumi environment config, enabling multi-turn tool use.
+
+    When set, the TRL GRPO trainer is given an ``environment_factory`` built from
+    this config: TRL runs the tool-calling loop itself, giving each generation
+    slot its own environment instance. The tools come from the environment
+    config, so the model learns to call them. Requires the
+    ``environment_factory`` support in TRL, and a chat template that supports
+    tool calls (e.g. Qwen3).
+    """
+
+    max_tool_calling_iterations: int | None = None
+    """Maximum number of tool-calling turns per rollout when tools are enabled.
+
+    ``None`` means no limit: TRL stops when the model answers without a tool
+    call, or when the response reaches ``max_completion_length``.
+    """
+
     def __post_init__(self):
         """Verifies params."""
         if self.max_prompt_length is not None and self.max_prompt_length <= 0:
@@ -136,6 +154,13 @@ class GrpoParams(BaseParams):
                 "GrpoParams.temperature must be within [0.0, 1.0] range. "
                 f"Actual: {self.temperature}"
             )
+        if self.max_tool_calling_iterations is not None and (
+            self.max_tool_calling_iterations <= 0
+        ):
+            raise OumiConfigError(
+                "GrpoParams.max_tool_calling_iterations must be positive. "
+                f"Actual: {self.max_tool_calling_iterations}"
+            )
 
     def to_hf_trainer_kwargs(self) -> dict[str, Any]:
         """Converts GrpoParams to TRL's GRPOConfig kwargs."""
@@ -148,6 +173,10 @@ class GrpoParams(BaseParams):
             result["max_completion_length"] = self.max_completion_length
         if self.num_generations is not None:
             result["num_generations"] = self.num_generations
+        # Only forward when set: GRPOConfig rejected unknown fields before TRL
+        # added this one, so passing it unconditionally broke older TRL.
+        if self.max_tool_calling_iterations is not None:
+            result["max_tool_calling_iterations"] = self.max_tool_calling_iterations
 
         already_processed_keys: set[str] = set(
             {
@@ -156,6 +185,8 @@ class GrpoParams(BaseParams):
                 "max_completion_length",
                 "num_generations",
                 "rollout_function",  # Will be passed into GRPO trainer.
+                "environment_config_path",  # Consumed to build environment_factory.
+                "max_tool_calling_iterations",  # Forwarded only when set, above.
             }
         )
 
