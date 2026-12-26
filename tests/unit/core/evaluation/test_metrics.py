@@ -3,7 +3,7 @@ import pytest
 from sklearn.metrics import balanced_accuracy_score
 from sklearn.metrics import f1_score as sklearn_f1_score
 
-from oumi.core.evaluation.metrics import bacc_score, f1_score
+from oumi.core.evaluation.metrics import bacc_score, bootstrap, f1_score
 
 Y_TRUE = [1] * 10 + [0] * 50
 Y_PRED = [1] * 7 + [0] * 3 + [1] * 4 + [0] * 46  # TP=7 FN=3 FP=4 TN=46
@@ -32,3 +32,34 @@ def test_populate_ci_does_not_change_the_value():
     with_ci = f1_score(Y_TRUE, Y_PRED, populate_ci=True, n_iter=200)
     without_ci = f1_score(Y_TRUE, Y_PRED, populate_ci=False)
     assert with_ci.value == pytest.approx(without_ci.value)
+
+
+def test_bootstrap_rejects_empty_inputs():
+    with pytest.raises(ValueError, match="must not be empty"):
+        bootstrap([], [], sklearn_f1_score, n_iter=10)
+
+
+def test_bootstrap_small_sample_prop_does_not_zero_n_samples():
+    y_true = [1, 0, 1, 0, 1]
+    y_pred = [1, 0, 0, 0, 1]
+
+    midpoint, half_width = bootstrap(
+        y_true,
+        y_pred,
+        sklearn_f1_score,
+        n_iter=20,
+        sample_prop=0.05,
+    )
+    assert 0.0 <= midpoint <= 1.0
+    assert half_width >= 0.0
+
+
+def test_f1_score_with_small_sample_prop_and_ci():
+    y_true = [1, 0, 1, 0, 1]
+    y_pred = [1, 0, 0, 0, 1]
+    np.random.seed(0)
+    metric = f1_score(
+        y_true, y_pred, populate_ci=True, n_iter=20, sample_prop=0.05
+    )
+    assert metric.value == pytest.approx(sklearn_f1_score(y_true, y_pred))
+    assert metric.ci is not None and metric.ci >= 0
