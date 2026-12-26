@@ -30,12 +30,15 @@ _NYTRO_MANIFEST_NAME = "bootstrap_metrics.native-manifest.json"
 _NYTRO_PYVIR_NAME = "bootstrap_metrics.pyvir"
 _NYTRO_PYRCERT_NAME = "bootstrap_metrics.pyrcert"
 _NYTRO_SYMBOL_NAME = "bootstrap_metrics_binary_f1_bacc_bootstrap_rt"
+_NYTRO_RNG_SYMBOL_NAME = "bootstrap_metrics_binary_f1_bacc_bootstrap_rng_rt"
 _NYTRO_MAX_LEN = 100_000
 _NYTRO_MAX_N_ITER = 10_000
 _NYTRO_MAX_N_SAMPLES = 10_000
 _NYTRO_MAX_IDX_LEN = 10_000_000
 
-_NYTRO_CACHE: dict[str, tuple[ctypes.CDLL, Callable[..., int]]] = {}
+_NYTRO_CACHE: dict[
+    str, tuple[ctypes.CDLL, Callable[..., int], Callable[..., int] | None]
+] = {}
 
 
 def _sha256_file(path: Path) -> str:
@@ -55,8 +58,10 @@ def _verify_file_sha256(path: Path, expected_sha256: str, label: str) -> None:
         )
 
 
-def _get_nytro_bootstrap_fn() -> Callable[..., int] | None:
-    """Load and verify the optional Nytro bootstrap kernel if configured."""
+def _get_nytro_bootstrap_fns() -> (
+    tuple[Callable[..., int], Callable[..., int] | None] | None
+):
+    """Load and verify the optional Nytro bootstrap kernels if configured."""
     metrics_dir_raw = os.environ.get(_NYTRO_METRICS_ENV_VAR)
     if not metrics_dir_raw:
         return None
@@ -65,7 +70,7 @@ def _get_nytro_bootstrap_fn() -> Callable[..., int] | None:
     cache_key = str(metrics_dir)
     cached = _NYTRO_CACHE.get(cache_key)
     if cached is not None:
-        return cached[1]
+        return cached[1], cached[2]
 
     manifest_path = metrics_dir / _NYTRO_MANIFEST_NAME
     if not manifest_path.is_file():
@@ -113,8 +118,32 @@ def _get_nytro_bootstrap_fn() -> Callable[..., int] | None:
     ]
     fn.restype = ctypes.c_int
 
-    _NYTRO_CACHE[cache_key] = (lib, fn)
-    return fn
+    rng_fn = getattr(lib, _NYTRO_RNG_SYMBOL_NAME, None)
+    if rng_fn is not None:
+        rng_fn.argtypes = [
+            ctypes.POINTER(ctypes.c_int64),
+            ctypes.c_size_t,
+            ctypes.POINTER(ctypes.c_int64),
+            ctypes.c_size_t,
+            ctypes.POINTER(ctypes.c_double),
+            ctypes.c_size_t,
+            ctypes.POINTER(ctypes.c_double),
+            ctypes.c_size_t,
+            ctypes.POINTER(ctypes.c_double),
+            ctypes.c_size_t,
+            ctypes.POINTER(ctypes.c_double),
+            ctypes.c_size_t,
+            ctypes.POINTER(ctypes.c_double),
+            ctypes.c_size_t,
+            ctypes.c_int64,
+            ctypes.c_int64,
+            ctypes.c_int64,
+            ctypes.POINTER(ctypes.c_int64),
+        ]
+        rng_fn.restype = ctypes.c_int
+
+    _NYTRO_CACHE[cache_key] = (lib, fn, rng_fn)
+    return fn, rng_fn
 
 
 def _as_binary_i64(values: list[int]) -> np.ndarray | None:
@@ -151,9 +180,10 @@ def _try_nytro_bootstrap(
     metric: str,
 ) -> tuple[float, float] | None:
     """Run the verified Nytro bootstrap kernel for eligible binary {0, 1} inputs."""
-    fn = _get_nytro_bootstrap_fn()
-    if fn is None:
+    fns = _get_nytro_bootstrap_fns()
+    if fns is None:
         return None
+    fn, rng_fn = fns
 
     n_data = len(y_true)
     n_size = int(n_data * sample_prop)
@@ -164,7 +194,7 @@ def _try_nytro_bootstrap(
         or n_iter > _NYTRO_MAX_N_ITER
         or n_size < 1
         or n_size > _NYTRO_MAX_N_SAMPLES
-        or n_iter * n_size > _NYTRO_MAX_IDX_LEN
+        or (rng_fn is None and n_iter * n_size > _NYTRO_MAX_IDX_LEN)
     ):
         return None
 
@@ -178,13 +208,52 @@ def _try_nytro_bootstrap(
     if metric == "bacc" and not (np.any(yt == 0) and np.any(yt == 1)):
         return None
 
-    idx = np.ascontiguousarray(
-        np.random.randint(0, n_data, size=n_iter * n_size), dtype=np.int64
-    )
     out_f1 = np.empty(n_iter, dtype=np.float64)
     out_bacc = np.empty(n_iter, dtype=np.float64)
     ret = ctypes.c_int64(0)
 
+    if rng_fn is not None:
+        out_prec = np.empty(n_iter, dtype=np.float64)
+        out_rec = np.empty(n_iter, dtype=np.float64)
+        out_mcc = np.empty(n_iter, dtype=np.float64)
+        seed = int(np.random.randint(1, 2_147_483_647))
+        status = rng_fn(
+            yt.ctypes.data_as(ctypes.POINTER(ctypes.c_int64)),
+            n_data,
+            yp.ctypes.data_as(ctypes.POINTER(ctypes.c_int64)),
+            n_data,
+            out_f1.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            n_iter,
+            out_bacc.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            n_iter,
+            out_prec.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            n_iter,
+            out_rec.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            n_iter,
+            out_mcc.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            n_iter,
+            n_iter,
+            n_size,
+            seed,
+            ctypes.byref(ret),
+        )
+        if status != 0 or ret.value != n_iter:
+            return None
+        score_map = {
+            "f1": out_f1,
+            "bacc": out_bacc,
+            "precision": out_prec,
+            "recall": out_rec,
+            "mcc": out_mcc,
+        }
+        scores = score_map.get(metric)
+        if scores is None:
+            return None
+        return _ci_from_scores(scores, alpha)
+
+    idx = np.ascontiguousarray(
+        np.random.randint(0, n_data, size=n_iter * n_size), dtype=np.int64
+    )
     status = fn(
         yt.ctypes.data_as(ctypes.POINTER(ctypes.c_int64)),
         n_data,
