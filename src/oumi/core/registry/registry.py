@@ -12,8 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import functools
-import importlib.util
+import importlib
 import os
 import sys
 from collections import namedtuple
@@ -89,28 +88,22 @@ def _load_user_requirements(requirements_file: str):
         logger.info(f"Loaded {import_count} user-defined registry modules.")
 
 
-def _register_dependencies(cls_function):
-    """Decorator to ensure core dependencies are added to the Registry."""
+# The modules that register Oumi's own records.
+_CORE_MODULES = (
+    "oumi.core.analyze",
+    "oumi.datasets",
+    "oumi.launcher",
+    "oumi.models",
+)
 
-    @functools.wraps(cls_function)
-    def wrapper(self, *args, **kwargs):
-        if not self._initialized:
-            # Immediately set the initialized flag to avoid infinite recursion.
-            self._initialized = True
-            # Import all core dependencies.
-            import oumi.core.analyze  # noqa: F401
-            import oumi.datasets  # noqa: F401
-            import oumi.launcher  # noqa: F401
-            import oumi.models  # noqa: F401
-
-            # Import user-defined dependencies.
-            user_req_file = os.environ.get("OUMI_EXTRA_DEPS_FILE", None)
-            if user_req_file:
-                _load_user_requirements(user_req_file)
-
-        return cls_function(self, *args, **kwargs)
-
-    return wrapper
+# Types whose records don't need all of `_CORE_MODULES`. Importing every dataset and
+# model takes seconds, which is noticeable in e.g. `oumi launch` and `oumi analyze`.
+_CORE_MODULES_BY_TYPE = {
+    RegistryType.CLOUD: ("oumi.launcher",),
+    RegistryType.ENVIRONMENT: ("oumi.environments",),
+    # Analyzers are registered by `oumi.analyze`, not by any of the core modules.
+    RegistryType.SAMPLE_ANALYZER: (),
+}
 
 
 class Registry:
@@ -119,23 +112,24 @@ class Registry:
     def __init__(self):
         """Initializes the class Registry."""
         self._registry = dict()
+        self._loaded_modules: set[str] = set()
 
     #
     # Public functions
     #
-    @_register_dependencies
     def contains(self, name: str, type: RegistryType) -> bool:
         """Indicates whether a record exists in the registry."""
+        self._load_dependencies(type)
         return self._contains(RegistryKey(name, type))
 
-    @_register_dependencies
     def clear(self) -> None:
         """Clears the registry."""
+        self._load_dependencies()
         self._registry = dict()
 
-    @_register_dependencies
     def register(self, name: str, type: RegistryType, value: Any) -> None:
         """Registers a new record."""
+        self._load_dependencies(type)
         registry_key = RegistryKey(name, type)
         if self._contains(registry_key):
             current_value = self.get(name=name, type=type)
@@ -153,19 +147,19 @@ class Registry:
 
         self._registry[registry_key] = value
 
-    @_register_dependencies
     def get(
         self,
         name: str,
         type: RegistryType,
     ) -> Callable | None:
         """Gets a record by name and type."""
+        self._load_dependencies(type)
         registry_key = RegistryKey(name, type)
         return self._registry.get(registry_key)
 
-    @_register_dependencies
     def get_all(self, type: RegistryType) -> dict:
         """Gets all records of a specific type."""
+        self._load_dependencies(type)
         return {
             key.name: value
             for key, value in self._registry.items()
@@ -221,6 +215,32 @@ class Registry:
     #
     # Private functions
     #
+    def _load_dependencies(self, type: RegistryType | None = None) -> None:
+        """Imports the modules that register records of the given type.
+
+        Args:
+            type: The type being accessed. If None, imports all core modules.
+        """
+        is_first_use = not self._initialized
+        if is_first_use:
+            self._initialized = True
+            self._loaded_modules.clear()
+
+        modules = _CORE_MODULES
+        if type is not None:
+            modules = _CORE_MODULES_BY_TYPE.get(type, _CORE_MODULES)
+        for module in modules:
+            if module not in self._loaded_modules:
+                # Immediately mark the module as loaded to avoid infinite recursion.
+                self._loaded_modules.add(module)
+                importlib.import_module(module)
+
+        # Import user-defined dependencies.
+        if is_first_use:
+            user_req_file = os.environ.get("OUMI_EXTRA_DEPS_FILE", None)
+            if user_req_file:
+                _load_user_requirements(user_req_file)
+
     def _contains(self, key: RegistryKey) -> bool:
         """Indicates whether a record already exists in the registry."""
         return key in self._registry
