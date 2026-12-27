@@ -155,3 +155,61 @@ class TestBaseDpoDatasetColumnNames:
             # EOS token should be at the end of chosen and rejected
             assert result["chosen_ids"][-1] == mock_tokenizer.eos_token_id
             assert result["rejected_ids"][-1] == mock_tokenizer.eos_token_id
+
+
+def _render(messages: list[dict]) -> str:
+    return "".join(f"<{m['role']}>{m['content']}<end>" for m in messages)
+
+
+def _plain_template(messages, tokenize, add_generation_prompt=False):
+    # Like DeepSeek-R1's, the generation prompt holds text that responses lack.
+    return _render(messages) + ("<assistant><think>" if add_generation_prompt else "")
+
+
+def _eos_template(messages, tokenize, add_generation_prompt=False):
+    # Like Phi-3's, the text ends with EOS unless there is a generation prompt.
+    return _render(messages) + ("<assistant>" if add_generation_prompt else "<eos>")
+
+
+def _inconsistent_template(messages, tokenize, add_generation_prompt=False):
+    return f"<{len(messages)} messages>" + _render(messages)
+
+
+class TestBaseDpoDatasetPromptSplit:
+    """Tests for separating the responses from the rendered prompt."""
+
+    @pytest.mark.parametrize(
+        "template,expected",
+        [
+            (
+                _plain_template,
+                (
+                    "<user>What is 2+2?<end>",
+                    "<assistant>4<end>",
+                    "<assistant>5<end>",
+                ),
+            ),
+            (
+                _eos_template,
+                ("<user>What is 2+2?<end><assistant>", "4<end><eos>", "5<end><eos>"),
+            ),
+        ],
+    )
+    def test_split(self, mock_tokenizer, sample_dpo_data, template, expected):
+        mock_tokenizer.apply_chat_template = template
+        texts = []
+
+        def tokenize(text, add_special_tokens):
+            texts.append(text)
+            return {"input_ids": [0]}
+
+        mock_tokenizer.side_effect = tokenize
+        dataset = ConcreteDpoDataset(data=sample_dpo_data, tokenizer=mock_tokenizer)
+        dataset[0]
+        assert tuple(texts) == expected
+
+    def test_inconsistent_template_raises(self, mock_tokenizer, sample_dpo_data):
+        mock_tokenizer.apply_chat_template = _inconsistent_template
+        dataset = ConcreteDpoDataset(data=sample_dpo_data, tokenizer=mock_tokenizer)
+        with pytest.raises(ValueError, match="Can't separate the responses"):
+            dataset[0]
