@@ -213,6 +213,62 @@ class TestJudgeOutput:
     def test_strip_thinking_tags_empty(self):
         assert JudgeOutput._strip_thinking_tags("") == ""
 
+    @pytest.mark.parametrize("closing_tag", ["</think>", "</thinking>", "</THINK>"])
+    def test_strip_thinking_tags_closing_tag_only(self, closing_tag):
+        assert (
+            JudgeOutput._strip_thinking_tags(
+                f"reasoning here\n{closing_tag}\n\n<judgment>True</judgment>"
+            )
+            == "<judgment>True</judgment>"
+        )
+
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            '{"explanation": "It leaks a </think> tag.", "judgment": "No"}',
+            "<explanation>It leaks a </think> tag.</explanation>"
+            "<judgment>No</judgment>",
+            '```json\n{"explanation": "It leaks a </think> tag."}\n```',
+        ],
+    )
+    def test_strip_thinking_tags_keeps_closing_tag_in_answer(self, answer):
+        assert JudgeOutput._strip_thinking_tags(answer) == answer
+        assert JudgeOutput._strip_thinking_tags(f"<think>hm</think>{answer}") == answer
+
+    @pytest.mark.parametrize(
+        ("response_format", "raw_output"),
+        [
+            (
+                JudgeResponseFormat.JSON,
+                'I must reply as {"judgment": ...}. The date is wrong.\n'
+                '</think>\n\n{"judgment": "No"}',
+            ),
+            (
+                JudgeResponseFormat.XML,
+                "I must reply inside <judgment>. The date is wrong.\n"
+                "</think>\n\n<judgment>No</judgment>",
+            ),
+        ],
+    )
+    def test_from_raw_output_reasoning_without_opening_tag(
+        self, response_format, raw_output
+    ):
+        judge_output = JudgeOutput.from_raw_output(
+            raw_output=raw_output,
+            response_format=response_format,
+            output_fields=[
+                JudgeOutputField(
+                    field_key="judgment",
+                    field_type=JudgeOutputType.BOOL,
+                    field_scores=None,
+                )
+            ],
+        )
+
+        assert judge_output.raw_output == raw_output
+        assert judge_output.field_values == {"judgment": False}
+        assert judge_output.field_scores == {"judgment": 0.0}
+
     def test_from_raw_output_strips_thinking_tags(self):
         raw_output = "<think>internal reasoning</think><judgment>True</judgment>"
         output_fields = [
