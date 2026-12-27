@@ -1,10 +1,10 @@
-# Anthropic Inference config for Claude Opus 4.1.
+# Anthropic Inference config for Claude Opus 4.8.
 #
 # Requirements:
 #   - Set environment variable: export ANTHROPIC_API_KEY=your_key_here
 #
 # Usage:
-#   oumi infer -i -c configs/apis/anthropic/infer_claude_opus_4_1.yaml
+#   oumi infer -i -c configs/apis/anthropic/infer_claude_opus_4_8.yaml
 #
 # See Also:
 #   - Documentation: https://oumi.ai/docs/en/latest/user_guides/infer/infer.html
@@ -13,7 +13,7 @@
 #   - Other inference configs: configs/**/inference/
 
 model:
-  model_name: "claude-opus-4-1-20250805"
+  model_name: "claude-opus-4-8"
 
 engine: ANTHROPIC
 

@@ -88,3 +88,37 @@ def test_no_duplicate_aliases():
                         assert not duplicates, (
                             f"Duplicate aliases found: {set(duplicates)}"
                         )
+
+
+# Model IDs Anthropic has retired; requests to them return 404 not_found_error.
+# https://platform.claude.com/docs/en/about-claude/model-deprecations
+_RETIRED_ANTHROPIC_MODEL_PREFIXES = (
+    "claude-instant",
+    "claude-2",
+    "claude-3-",
+    "claude-opus-4-1",
+    "claude-opus-4-20250514",
+    "claude-sonnet-4-20250514",
+    "claude-sonnet-4-5",
+)
+
+
+def test_anthropic_api_configs_use_available_models():
+    """The ready-made Anthropic configs should point at models the API still serves."""
+    import yaml
+
+    anthropic_dir = _CONFIG_ROOT / "apis" / "anthropic"
+    if not anthropic_dir.exists():
+        pytest.skip(
+            "configs directory not found - this can happen with pip installed oumi"
+        )
+
+    retired = []
+    for config_file in sorted(anthropic_dir.glob("*.yaml")):
+        model_name = yaml.safe_load(config_file.read_text())["model"]["model_name"]
+        if model_name.startswith(_RETIRED_ANTHROPIC_MODEL_PREFIXES):
+            retired.append(f"  - {config_file.name}: {model_name}")
+
+    assert not retired, "Configs point at retired Anthropic models:\n" + "\n".join(
+        retired
+    )

@@ -48,7 +48,7 @@ from oumi.core.configs import ModelParams, RemoteParams
 
 engine = AnthropicInferenceEngine(
     model_params=ModelParams(
-        model_name="claude-3-5-sonnet-20240620",
+        model_name="claude-sonnet-5-6",
     ),
     remote_params=RemoteParams(
         api_key_env_varname="ANTHROPIC_API_KEY",
@@ -395,22 +395,21 @@ from oumi.core.configs import ModelParams, RemoteParams
 
 engine = AnthropicInferenceEngine(
     model_params=ModelParams(
-        model_name="claude-3-5-sonnet-20240620"
+        model_name="claude-sonnet-5-6"
     )
 )
 ```
 
 **Supported Models**
 
-The Anthropic models available via this API as of late Jan'2025 are listed below. For an up-to-date list, please visit [this page](https://docs.anthropic.com/en/docs/about-claude/models).
+A few current Anthropic models are listed below. Anthropic retires older models on a schedule, so check the [models overview](https://platform.claude.com/docs/en/about-claude/models/overview) and the [deprecation list](https://platform.claude.com/docs/en/about-claude/model-deprecations) for an up-to-date list.
 
-| Anthropic Model                       | API Model Name            |
-|---------------------------------------|---------------------------|
-| Claude 3.5 Sonnet (most intelligent)  | claude-3-5-sonnet-latest  |
-| Claude 3.5 Haiku (fastest)            | claude-3-5-haiku-latest   |
-| Claude 3.0 Opus                       | claude-3-opus-latest      |
-| Claude 3.0 Sonnet                     | claude-3-sonnet-20240229  |
-| Claude 3.0 Haiku                      | claude-3-haiku-20240307   |
+| Anthropic Model    | API Model Name    |
+|--------------------|-------------------|
+| Claude Opus 5.6    | claude-opus-5-6   |
+| Claude Sonnet 5.6  | claude-sonnet-5-6 |
+| Claude Haiku 5.5   | claude-haiku-5-5  |
+| Claude Opus 4.8    | claude-opus-4-8   |
 
 **Prompt Caching**
 
