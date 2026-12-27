@@ -69,3 +69,39 @@ def test_pixmo_cap_qa_dataset(sample_pixmo_cap_qa_entry):
     assert conversation.messages[0].role == Role.USER
     assert conversation.messages[1].role == Role.USER
     assert conversation.messages[2].role == Role.ASSISTANT
+
+
+@pytest.mark.parametrize(
+    "question,expected_turns",
+    [
+        (
+            "[USER] Color? [ASSISTANT] Blue [USER] Time?[ASSISTANT]",
+            [("user", "Color?"), ("assistant", "Blue"), ("user", "Time?")],
+        ),
+        (
+            "[USER]Fix this caption:\n\nA red car.\n[ASSISTANT]",
+            [("user", "Fix this caption:\n\nA red car.")],
+        ),
+        (
+            "[USER]Color?\n[ASSISTANT]Blue.\n\nDark blue.\n[USER]Time?\n[ASSISTANT]",
+            [
+                ("user", "Color?"),
+                ("assistant", "Blue.\n\nDark blue."),
+                ("user", "Time?"),
+            ],
+        ),
+    ],
+)
+def test_pixmo_cap_qa_keeps_full_turns(question, expected_turns):
+    with mock.patch.object(PixmoCapQADataset, "__init__", return_value=None) as _:
+        dataset = PixmoCapQADataset()
+    conversation = dataset.transform_conversation(
+        {
+            "image_url": "http://oumi.ai/test.png",
+            "question": question,
+            "answer": "Noon",
+        }
+    )
+    # The first message only has the image.
+    turns = [(m.role.value, m.content) for m in conversation.messages[1:]]
+    assert turns == [*expected_turns, ("assistant", "Noon")]

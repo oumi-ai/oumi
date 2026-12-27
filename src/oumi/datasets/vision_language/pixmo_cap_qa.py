@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import re
+
 from typing_extensions import override  # noqa: I001
 
 from oumi.core.datasets import VisionLanguageSftDataset
@@ -39,8 +41,11 @@ class PixmoCapQADataset(VisionLanguageSftDataset):
         """Transform the example into a Conversation object.
 
         Sample "question": "[USER] Can you come up with a joke? [ASSISTANT]"
-        It starts with a [USER] and ends with an [ASSISTANT] role tag.
-        The Assistant response appears in the "answer" field.
+        It starts with a [USER] and ends with an [ASSISTANT] role tag. It can have
+        several turns, and a turn can have several lines.
+        The last Assistant response appears in the "answer" field.
+
+        The "messages" field isn't used: it only has the first line of each turn.
         """
         messages: list[Message] = []
         messages.append(
@@ -51,13 +56,11 @@ class PixmoCapQADataset(VisionLanguageSftDataset):
                 ],
             )
         )
-        questions = example["question"].strip().split("\n")
-        for question in questions:
-            if question.startswith("[USER]"):
-                question = question[len("[USER]") :].strip()
-                messages.append(Message(role=Role.USER, content=question))
-            elif question.startswith("[ASSISTANT]"):
-                answer = question[len("[ASSISTANT]") :].strip()
-                messages.append(Message(role=Role.ASSISTANT, content=answer))
+        # The last [ASSISTANT] tag belongs to the "answer" field.
+        question = example["question"].strip().removesuffix("[ASSISTANT]")
+        # Splits into: text before the first tag, tag, text, tag, text, ...
+        parts = re.split(r"\[(USER|ASSISTANT)\]", question)
+        for tag, text in zip(parts[1::2], parts[2::2]):
+            messages.append(Message(role=Role[tag], content=text.strip()))
         messages.append(Message(role=Role.ASSISTANT, content=example["answer"]))
         return Conversation(messages=messages)
