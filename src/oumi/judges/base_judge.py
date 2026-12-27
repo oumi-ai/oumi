@@ -185,11 +185,30 @@ class JudgeOutput(pydantic.BaseModel):
 
     @staticmethod
     def _strip_thinking_tags(text: str) -> str:
-        """Remove thinking blocks by reasoning models."""
-        return re.sub(
+        """Remove thinking blocks by reasoning models.
+
+        Some chat templates (e.g. DeepSeek-R1, Qwen3 Thinking) put the opening tag in
+        the prompt, so the output holds the reasoning and only a closing tag. In that
+        case, everything up to the closing tag is reasoning.
+        """
+        text = re.sub(
             r"<think(?:ing)?>.*?</think(?:ing)?>",
             "",
             text,
+            flags=re.DOTALL | re.IGNORECASE,
+        ).strip()
+
+        # An output that already starts with the answer has no reasoning in front of
+        # it, so a closing tag further on is part of the answer (e.g. quoted in an
+        # explanation).
+        if text.startswith(("{", "<", "```")):
+            return text
+
+        return re.sub(
+            r"^.*?</think(?:ing)?>",
+            "",
+            text,
+            count=1,
             flags=re.DOTALL | re.IGNORECASE,
         ).strip()
 
