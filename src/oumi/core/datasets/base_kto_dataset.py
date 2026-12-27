@@ -23,6 +23,7 @@ from collections.abc import Iterable
 from typing import Any
 
 import datasets
+import numpy as np
 from typing_extensions import override
 
 from oumi.core.datasets.base_map_dataset import BaseMapDataset, _InferredFeatureMap
@@ -52,16 +53,18 @@ class BaseExperimentalKtoDataset(BaseMapDataset):
 
     Key Features:
         - Standardized KTO format with prompt, completion, and binary label
-        - Automatic handling of chat format vs string format completions
+        - Support for conversational (list of messages) and string prompts
         - Optimized feature schema for efficient dataset processing
         - Memory-efficient processing for large datasets
         - Consistent API across different KTO dataset implementations
 
     Dataset Format:
         The standardized KTO format includes:
-        - prompt (str): The input text given to the model
-        - completion (str): The model's response to be evaluated
+        - prompt (str or list of messages): The input given to the model
+        - completion (same type as prompt): The model's response to be evaluated
         - label (bool): True for desirable responses, False for undesirable ones
+
+        TRL applies the chat template to messages, and trains on strings as they are.
 
     Usage:
         Subclasses should implement the `_load_data()` method to load their specific
@@ -130,33 +133,40 @@ class BaseExperimentalKtoDataset(BaseMapDataset):
         an output is desirable or undesirable.
 
         The method extracts the prompt, completion, and binary label from the
-        input sample, handling both string and chat format completions. Chat format
-        completions are processed to extract the assistant's response.
+        input sample. If the prompt is a list of messages, the prompt and completion
+        stay lists of messages, so that TRL applies the chat template. If the prompt is
+        a string, the assistant's response is extracted from a chat format completion.
 
         Args:
             sample (dict): A dictionary containing the raw sample data with keys:
-                - prompt: The input prompt text
+                - prompt: The input prompt (string or chat format list)
                 - completion: The model's response (string or chat format list)
                 - label: Boolean indicating if the response is desirable (True) or
                   undesirable (False)
 
         Returns:
             dict: A dictionary with the standardized KTO format expected by TRL:
-                - prompt (str): The input prompt text
-                - completion (str): The model's response text
+                - prompt (str or list): The input prompt
+                - completion (str or list): The model's response, same type as prompt
                 - label (bool): Binary feedback - True for desirable responses,
                   False for undesirable responses
 
         Raises:
-            ValueError: If the completion is in chat format but no assistant turn
-                is found.
+            ValueError: If the prompt is a string and the completion is in chat format
+                but no assistant turn is found.
         """
         prompt = sample[_PROMPT_KEY]
         completion = sample[_COMPLETION_KEY]
         label = sample[_LABEL_KEY]
 
-        # Extract text from completion if it's in chat format
-        if isinstance(completion, list):
+        # Lists loaded from Parquet or the HF Hub arrive as numpy arrays.
+        if isinstance(prompt, np.ndarray):
+            prompt = prompt.tolist()
+        if isinstance(completion, np.ndarray):
+            completion = completion.tolist()
+
+        # Extract text from completion if only the completion is in chat format
+        if isinstance(prompt, str):
             completion = self._extract_from_chat_format(completion)
 
         return {
@@ -250,6 +260,20 @@ class BaseExperimentalKtoDataset(BaseMapDataset):
             }
         )
 
+    @property
+    def _conversational_kto_features(self) -> datasets.Features:
+        """Get the feature schema for prompts and completions that are messages."""
+        messages = [
+            {_ROLE: datasets.Value("string"), _CONTENT: datasets.Value("string")}
+        ]
+        return datasets.Features(
+            {
+                "prompt": messages,
+                "completion": messages,
+                "label": datasets.Value("bool"),
+            }
+        )
+
     @override
     def _detect_features_and_estimate_element_size_bytes(
         self, samples_iter: Iterable[dict[str, Any]]
@@ -299,8 +323,13 @@ class BaseExperimentalKtoDataset(BaseMapDataset):
             element_size = int(element_size * 1.2)
 
         # Return features optimized for KTO training with proper size estimate
+        is_conversational = bool(samples) and isinstance(samples[0][_PROMPT_KEY], list)
         return _InferredFeatureMap(
-            feature_map=self._kto_features,
+            feature_map=(
+                self._conversational_kto_features
+                if is_conversational
+                else self._kto_features
+            ),
             is_feature_map_optimized=True,
             element_size_in_bytes=element_size,
             multimodal=False,
