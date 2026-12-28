@@ -218,6 +218,33 @@ def test_is_reasoning_model(model_name: str, expected: bool):
     assert _is_reasoning_model(model_name) == expected
 
 
+@pytest.mark.parametrize(
+    ("model_name", "expected_top_p"),
+    [
+        ("o3-mini", None),
+        ("gpt-5", None),
+        ("gpt-6-astra", None),
+        # These don't reason by default, so they accept top_p
+        ("gpt-5.4", 0.9),
+        ("gpt-4.1", 0.9),
+    ],
+)
+def test_top_p_is_omitted_for_models_that_reject_it(
+    model_name: str, expected_top_p: float | None
+):
+    engine = OpenAIInferenceEngine(
+        model_params=ModelParams(model_name=model_name),
+        generation_params=GenerationParams(top_p=0.9),
+    )
+    conversation = Conversation(messages=[Message(role=Role.USER, content="Hello")])
+
+    api_input = engine._convert_conversation_to_api_input(
+        conversation, engine._generation_params, engine._model_params
+    )
+
+    assert api_input.get("top_p") == expected_top_p
+
+
 def test_reasoning_model_does_not_drop_tool_fields():
     """Reasoning-model overrides (temperature, logit_bias) preserve tool fields."""
     engine = OpenAIInferenceEngine(
