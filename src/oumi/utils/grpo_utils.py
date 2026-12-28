@@ -12,12 +12,28 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import json
 import os
+from typing import Any
 
 import datasets as hf_datasets
 
 from oumi.core.types.conversation import Conversation, Role
 from oumi.utils.logging import logger
+
+
+def get_metadata_ground_truth(metadata: dict[str, Any]) -> str:
+    """Returns a conversation's reference answer, `metadata["ground_truth"]`, as text.
+
+    Values other than strings are JSON-encoded, so that all rows of a dataset share
+    one column type. A missing or null value gives an empty string.
+    """
+    ground_truth = metadata.get("ground_truth")
+    if ground_truth is None:
+        return ""
+    if isinstance(ground_truth, str):
+        return ground_truth
+    return json.dumps(ground_truth, ensure_ascii=False)
 
 
 def extract_prompt_images_completion_from_single_turn_conversation(
@@ -76,7 +92,7 @@ def extract_prompt_images_completion_from_conversation(
     """Splits a (possibly multi-turn) conversation into prompt, images, completion.
 
     By default, the final message must be an assistant message; its text becomes
-    the completion (ground truth), and all preceding messages form the prompt.
+    the completion, and all preceding messages form the prompt.
     When ``allow_prompt_only`` is true, a conversation without a final assistant
     message is returned entirely as the prompt with an empty completion.
 
@@ -112,7 +128,7 @@ def extract_prompt_images_completion_from_conversation(
     if not has_completion and not allow_prompt_only:
         raise ValueError(
             f"The final message of a conversation must be an assistant message "
-            f"(used as the ground truth), but got role '{messages[-1].role}'."
+            f"(used as the completion), but got role '{messages[-1].role}'."
         )
 
     prompt_source_messages = messages[:-1] if has_completion else messages
