@@ -22,6 +22,8 @@ from oumi.analyze.analyzers import (
     LengthAnalyzer,
     LengthAnalyzerConfig,
     LengthMetrics,
+    NearDuplicateAnalyzer,
+    NearDuplicateMetrics,
     TurnStatsAnalyzer,
     TurnStatsMetrics,
 )
@@ -118,6 +120,8 @@ __all__ = [
     "LengthAnalyzerConfig",
     "LengthMetrics",
     "MessageAnalyzer",
+    "NearDuplicateAnalyzer",
+    "NearDuplicateMetrics",
     "PreferenceAnalyzer",
     "TestEngine",
     "TestResult",
