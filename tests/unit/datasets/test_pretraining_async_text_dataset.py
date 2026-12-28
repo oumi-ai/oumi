@@ -1,4 +1,8 @@
+import threading
+from unittest.mock import patch
+
 import datasets
+import pytest
 
 from oumi.core.datasets.pretraining_async_text_dataset import (
     PretrainingAsyncTextDataset,
@@ -89,3 +93,58 @@ def test_uses_fallback_eos_token_id_when_no_tokenizer():
     )
 
     assert dataset.concat_token_id == 77
+
+
+def _iterate_with_timeout(dataset):
+    """Iterates in a thread, so that tests fail instead of hanging."""
+    items = []
+    errors = []
+
+    def _iterate():
+        try:
+            items.extend(dataset)
+        except Exception as e:
+            errors.append(e)
+
+    thread = threading.Thread(target=_iterate, daemon=True)
+    thread.start()
+    thread.join(timeout=10)
+    assert not thread.is_alive(), "Timed out while iterating over the dataset."
+    return items, errors
+
+
+@pytest.mark.parametrize("shuffle", [False, True])
+def test_worker_error_is_raised(shuffle):
+    """Test that an error in the worker thread is raised instead of hanging."""
+    test_dataset = datasets.Dataset.from_list([{"text": "test"}])
+    dataset = PretrainingAsyncTextDataset(
+        tokenizer=None,
+        dataset=test_dataset,
+        seq_length=_SEQ_LEN,
+        shuffle=shuffle,
+    )
+
+    _, errors = _iterate_with_timeout(dataset)
+
+    assert len(errors) == 1
+    assert "does not have an 'input_ids' field" in str(errors[0])
+
+
+def test_shuffle_with_equal_priorities():
+    """Test that examples with the same shuffle priority aren't compared."""
+    test_dataset = datasets.Dataset.from_list(
+        [{"input_ids": [i] * _SEQ_LEN} for i in range(10)]
+    )
+    dataset = PretrainingAsyncTextDataset(
+        tokenizer=None,
+        dataset=test_dataset,
+        seq_length=_SEQ_LEN,
+        shuffle=True,
+        append_concat_token=False,
+    )
+
+    with patch("random.randint", return_value=0):
+        items, errors = _iterate_with_timeout(dataset)
+
+    assert errors == []
+    assert sorted(item["input_ids"][0].item() for item in items) == list(range(10))

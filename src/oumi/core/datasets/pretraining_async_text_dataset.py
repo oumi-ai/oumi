@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import itertools
 import queue
 import random
 import threading
@@ -119,6 +120,9 @@ class PretrainingAsyncTextDataset(IterableDataset):
             )
         else:
             self.tokenized_example_queue = queue.Queue(maxsize=sequence_buffer_size)
+        # Breaks ties between equal priorities, since the examples can't be compared.
+        self._example_counter = itertools.count()
+        self._worker_error: Exception | None = None
 
         if formatting_func is not None:
             self.formatting_func = formatting_func
@@ -150,6 +154,7 @@ class PretrainingAsyncTextDataset(IterableDataset):
         self.tokenized_example_queue.put(
             (
                 priority,
+                next(self._example_counter),
                 {
                     "input_ids": torch.LongTensor(example),
                     "labels": torch.LongTensor(example),
@@ -158,6 +163,19 @@ class PretrainingAsyncTextDataset(IterableDataset):
         )
 
     def _dataset_iterator_worker(self):
+        """Fills the queue, then signals that there are no more samples."""
+        try:
+            self._add_examples_to_queue()
+        except Exception as e:
+            # Raised in the main thread by `__iter__`.
+            self._worker_error = e
+        finally:
+            # Have this be the last value. Without it, the main thread waits forever.
+            self.tokenized_example_queue.put(
+                (_END_PRIORITY_VALUE, next(self._example_counter), None)
+            )
+
+    def _add_examples_to_queue(self):
         iterator = iter(self.dataset)
         token_buffer = []
         while True:
@@ -230,20 +248,20 @@ class PretrainingAsyncTextDataset(IterableDataset):
             ]
             self._add_example_to_queue(trailing_example)
 
-        # Signal that there are no more samples, have this be the last value
-        self.tokenized_example_queue.put((_END_PRIORITY_VALUE, None))
-
     def __iter__(self):
         """Iterates through the dataset with most work on a separate thread."""
+        self._worker_error = None
         # Set worker thread to daemon so it dies when the program finishes.
         worker_thread = threading.Thread(
             target=self._dataset_iterator_worker, args=(), daemon=True
         )
         worker_thread.start()
         while True:
-            _, tensors = self.tokenized_example_queue.get()
+            _, _, tensors = self.tokenized_example_queue.get()
             if tensors is None:
                 break
             yield tensors
 
         worker_thread.join()
+        if self._worker_error is not None:
+            raise self._worker_error
