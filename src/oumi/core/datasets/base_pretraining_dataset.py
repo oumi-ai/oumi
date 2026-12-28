@@ -100,10 +100,16 @@ class BasePretrainingDataset(BaseIterableDataset):
 
             # Yield sequences of the specified length.
             # Otherwise, resume pre-processing the next document.
-            while len(buffer) >= self.seq_length:
+            start = 0
+            while len(buffer) - start >= self.seq_length:
                 # We have enough tokens to create a fully packed sample
-                yield self._create_training_sample(buffer[: self.seq_length])
-                buffer = buffer[self.seq_length :]
+                end = start + self.seq_length
+                yield self._create_training_sample(buffer[start:end])
+                start = end
+
+            # Remove the used tokens once per document. Doing it for every sample would
+            # copy the rest of the document each time.
+            del buffer[:start]
 
         # Finished iterating on the dataset, yield the remaining buffer
         if len(buffer) > 0:
