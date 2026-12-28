@@ -159,7 +159,7 @@ gcp = [
 ]
 kubernetes = ["skypilot[kubernetes]"]
 lambda = ["skypilot[lambda]"]
-modal = ["modal>=0.64,<2"]
+modal = ["modal>=1.4.3,<2"]
 runpod = ["skypilot[runpod]"]
 nebius = ["skypilot[nebius]"]
 slurm = ["skypilot[slurm]"]

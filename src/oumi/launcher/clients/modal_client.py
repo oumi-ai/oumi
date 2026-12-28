@@ -260,20 +260,21 @@ class ModalClient:
             timeout=timeout,
             volumes={_HF_CACHE_MOUNT_PATH: hf_cache_volume},
             encrypted_ports=encrypted_ports,
+            # ``create`` returns only once Modal has placed the sandbox. Tagging
+            # it here lets cleanup find it while it is still queued.
+            tags={_CLUSTER_TAG: cluster_name} if cluster_name else None,
         )
         sandbox_id = sandbox.object_id
         effective_cluster = cluster_name or sandbox_id
         self._cluster_to_sandboxes.setdefault(effective_cluster, []).append(sandbox_id)
-        # Tag the sandbox so ``find_sandboxes_for_cluster`` can locate it
-        # across worker restarts. Best-effort — if tagging fails the
-        # in-process tracker still works for the same-process case.
-        try:
-            sandbox.set_tags({_CLUSTER_TAG: effective_cluster})
-        except Exception as e:  # noqa: BLE001
-            logger.warning(
-                f"Failed to tag Modal sandbox {sandbox_id} with cluster="
-                f"{effective_cluster}: {e!r}"
-            )
+        if not cluster_name:
+            # An unnamed sandbox is tagged with its own ID, known only now.
+            # Best-effort — if tagging fails the in-process tracker still works
+            # for the same-process case.
+            try:
+                sandbox.set_tags({_CLUSTER_TAG: sandbox_id})
+            except Exception as e:  # noqa: BLE001
+                logger.warning(f"Failed to tag Modal sandbox {sandbox_id}: {e!r}")
 
         logger.info(
             f"Launched Modal sandbox={sandbox_id} cluster={effective_cluster} "
