@@ -13,6 +13,7 @@ from oumi.builders.collators import (
     build_data_collator,
     resolve_collator_templates,
 )
+from oumi.core.collators.padding_free_collator import PaddingFreeCollator
 from oumi.core.configs import (
     DataParams,
     DatasetParams,
@@ -154,6 +155,27 @@ def test_build_collator_from_config_with_collator(
     collator = build_collator_from_config(training_config, tokenizer=mock_tokenizer)
     assert collator is not None
     assert callable(collator)
+
+
+@pytest.mark.parametrize("label_ignore_index", [None, -1])
+def test_build_collator_from_config_padding_free(label_ignore_index, mock_tokenizer):
+    training_config = TrainingConfig(
+        data=DataParams(
+            train=DatasetSplitParams(
+                collator_name="text_with_padding",
+                padding_free=True,
+                datasets=[DatasetParams(dataset_name="dummy", split="train")],
+            )
+        ),
+        model=ModelParams(model_name="MlpEncoder", model_max_length=64),
+        training=TrainingParams(label_ignore_index=label_ignore_index),
+    )
+
+    collator = build_collator_from_config(training_config, tokenizer=mock_tokenizer)
+
+    assert isinstance(collator, PaddingFreeCollator)
+    expected = constants.LABEL_IGNORE_INDEX if label_ignore_index is None else -1
+    assert collator._label_ignore_index == expected
 
 
 def test_build_collator_from_config_no_collator(mock_tokenizer):

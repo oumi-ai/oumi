@@ -114,6 +114,7 @@ data:
     collator_name: "text_with_padding"      # Data collator type
     collator_kwargs: {}                     # Additional collator constructor args
     pack: false                             # Pack text into constant-length chunks
+    padding_free: false                     # Concatenate each batch instead of padding it
     stream: false                           # Enable dataset streaming
     mixture_strategy: "first_exhausted"     # Strategy for mixing datasets
     seed: null                              # Random seed for mixing

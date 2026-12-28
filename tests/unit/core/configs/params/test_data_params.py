@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from oumi.core.configs.params.data_params import DatasetParams
+from oumi.core.configs.params.data_params import DatasetParams, DatasetSplitParams
 from oumi.exceptions import OumiConfigError
 
 
@@ -74,3 +74,9 @@ def test_dataset_params_finalize_existing_directory(tmp_path: Path):
         dataset_path=str(tmp_path),
     )
     params.finalize_and_validate()
+
+
+@pytest.mark.parametrize("collator_name", [None, "vision_language_with_padding"])
+def test_padding_free_requires_text_collator(collator_name):
+    with pytest.raises(OumiConfigError, match="`padding_free` requires"):
+        DatasetSplitParams(collator_name=collator_name, padding_free=True)
