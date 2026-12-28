@@ -20,8 +20,6 @@ import tiktoken
 from pydantic import BaseModel, Field
 
 from oumi.analyze.base import ConversationAnalyzer
-from oumi.builders import build_tokenizer
-from oumi.core.configs.params.model_params import ModelParams
 from oumi.core.registry import register_sample_analyzer
 from oumi.core.types.conversation import Conversation, Role
 
@@ -167,6 +165,11 @@ class LengthAnalyzer(ConversationAnalyzer[LengthMetrics]):
         if cfg.tokenizer_name in TIKTOKEN_ENCODINGS:
             tokenizer = _default_tokenizer(cfg.tokenizer_name)
         else:
+            # Imported here since they load the training stack, which tiktoken
+            # encodings don't need.
+            from oumi.builders import build_tokenizer
+            from oumi.core.configs.params.model_params import ModelParams
+
             # Use build_tokenizer so token counts align with training/inference
             # and oumi's internal model configs (padding side, etc.) are applied.
             tokenizer = build_tokenizer(
