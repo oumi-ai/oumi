@@ -287,7 +287,7 @@ def read_log_tail(stdout_path: Path, lines: int) -> tuple[str, int]:
     if lines <= 0:
         return ("", 0)
     block_size = 8192
-    data = b""
+    chunks: list[bytes] = []
     newline_count = 0
 
     with stdout_path.open("rb") as f:
@@ -297,10 +297,11 @@ def read_log_tail(stdout_path: Path, lines: int) -> tuple[str, int]:
             pos -= read_size
             f.seek(pos)
             chunk = f.read(read_size)
-            data = chunk + data
-            newline_count = data.count(b"\n")
+            chunks.append(chunk)
+            newline_count += chunk.count(b"\n")
 
-    text = data.decode("utf-8", errors="replace")
+    # The chunks were read from the end of the file to the start.
+    text = b"".join(reversed(chunks)).decode("utf-8", errors="replace")
     all_lines = text.splitlines()
     if not all_lines:
         return ("", 0)

@@ -349,6 +349,29 @@ def test_read_log_tail_large_file():
     assert tail.splitlines() == lines[-5:]
 
 
+@pytest.mark.parametrize(
+    "content",
+    [
+        "",
+        "no newline",
+        "\n" * 30000,
+        "first\n" + "x" * 30000 + "\nlast",
+        "start\n" + "\r 42%|####      | 421/1000" * 2000,
+        "é漢字\r\n" * 5000,
+    ],
+)
+@pytest.mark.parametrize("num_lines", [1, 7, 10000])
+def test_read_log_tail_matches_full_read(tmp_path, content, num_lines):
+    log_path = tmp_path / "job.log"
+    log_path.write_bytes(content.encode("utf-8"))
+
+    tail, count = job_logs.read_log_tail(log_path, num_lines)
+
+    expected = content.splitlines()[-num_lines:]
+    assert tail == "\n".join(expected)
+    assert count == len(expected)
+
+
 def test_make_job_id_sanitizes_path_traversal():
     assert "/" not in make_job_id("train", job_name="../../etc/evil")
     assert "\\" not in make_job_id("train", job_name="..\\..\\evil")
