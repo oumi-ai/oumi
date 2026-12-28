@@ -229,6 +229,30 @@ tuning:
   tuner_sampler: "RandomSampler"
 ```
 
+### Pruners
+
+By default, every trial trains to the end. A pruner stops trials early when their metric falls behind other trials at the same training step, so that the time goes to the promising ones:
+
+```yaml
+tuning:
+  tuner_pruner: "SuccessiveHalvingPruner"
+  tuner_pruner_kwargs:
+    min_resource: 100  # Never stop a trial before this training step
+  fixed_training_params:
+    eval_strategy: "steps"
+    eval_steps: 100
+```
+
+| Pruner | Stops a trial when |
+|--------|--------------------|
+| `MedianPruner` | It is worse than the median of the previous trials |
+| `SuccessiveHalvingPruner` | It is not in the top fraction of trials at a checkpoint ([ASHA](https://arxiv.org/abs/1810.05934)) |
+| `HyperbandPruner` | Same, but with several checkpoint schedules ([Hyperband](https://arxiv.org/abs/1603.06560)) |
+
+`tuner_pruner_kwargs` are passed to the [Optuna pruner](https://optuna.readthedocs.io/en/stable/reference/pruners.html). Stopped trials have the state `PRUNED` in `trials_results.csv`, and are never selected as the best trial.
+
+Pruning requires a single metric in `evaluation_metrics`, and does not support `custom_eval_metrics`. A trial can look bad early on and still end up the best, such as one with a low learning rate, so don't set `min_resource` or `n_warmup_steps` too low.
+
 ## Advanced Usage
 
 ### Custom Evaluation Metrics

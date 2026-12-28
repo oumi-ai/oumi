@@ -17,7 +17,9 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import pandas as pd
 import pytest
+from transformers import TrainerControl, TrainerState
 
 from oumi.core.configs import ModelParams, TuningConfig
 from oumi.core.configs.params.tuning_params import TuningParams
@@ -137,3 +139,39 @@ def test_tune_custom_metric_missing_from_results(tmp_path: Path):
         match=r"`custom_metric` must return a value for `custom_metric`.*'accuracy'",
     ):
         _run_trial_with_custom_metric(lambda: {"accuracy": 0.5}, tmp_path)
+
+
+def test_tune_stops_bad_trials_early(tmp_path: Path):
+    pytest.importorskip("optuna")
+    losses = [1.0, 2.0, 0.5]
+    stopped = []
+
+    def fake_train(config, additional_callbacks, **kwargs):
+        loss = losses[len(stopped)]
+        control = TrainerControl()
+        additional_callbacks[0].on_evaluate(
+            config.training,
+            TrainerState(global_step=10),
+            control,
+            metrics={"eval_loss": loss},
+        )
+        stopped.append(control.should_training_stop)
+        return {"eval_loss": loss}
+
+    with patch("oumi.tune.train", side_effect=fake_train):
+        tune(
+            TuningConfig(
+                model=ModelParams(model_name="base-model"),
+                tuning=TuningParams(
+                    n_trials=3,
+                    output_dir=str(tmp_path),
+                    fixed_training_params={"eval_strategy": "steps"},
+                    tuner_pruner="MedianPruner",
+                    tuner_pruner_kwargs={"n_startup_trials": 1},
+                ),
+            )
+        )
+
+    assert stopped == [False, True, False]
+    results = pd.read_csv(tmp_path / "trials_results.csv")
+    assert results["state"].tolist() == ["COMPLETE", "PRUNED", "COMPLETE"]

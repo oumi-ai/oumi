@@ -279,3 +279,34 @@ def test_telemetry_dir_relative():
     params.finalize_and_validate()
 
     assert params.telemetry_dir == Path("/output/relative/telemetry")
+
+
+def test_tuner_pruner_valid():
+    params = TuningParams(
+        tuner_pruner="MedianPruner",
+        tuner_pruner_kwargs={"n_startup_trials": 3},
+        fixed_training_params={"eval_strategy": "epoch"},
+    )
+    params.finalize_and_validate()
+
+
+@pytest.mark.parametrize(
+    "kwargs,match",
+    [
+        ({"fixed_training_params": {}}, "eval_strategy"),
+        ({"fixed_training_params": {"eval_strategy": "no"}}, "eval_strategy"),
+        ({"evaluation_metrics": ["eval_loss", "eval_accuracy"]}, "single metric"),
+        ({"custom_eval_metrics": ["my_metric"]}, "custom_eval_metrics"),
+        (
+            {"tuner_pruner": None, "tuner_pruner_kwargs": {"n_startup_trials": 3}},
+            "requires tuner_pruner",
+        ),
+    ],
+)
+def test_tuner_pruner_invalid(kwargs, match):
+    valid = {
+        "tuner_pruner": "MedianPruner",
+        "fixed_training_params": {"eval_strategy": "steps"},
+    }
+    with pytest.raises(OumiConfigError, match=match):
+        TuningParams(**{**valid, **kwargs}).finalize_and_validate()

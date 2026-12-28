@@ -2,6 +2,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
+from oumi.core.callbacks import BaseTrainerCallback
 from oumi.core.configs import (
     DataParams,
     DatasetParams,
@@ -137,6 +138,26 @@ def test_train_function_passes_debug_flag_correctly(
 
     # Verify the debug flag came from the config
     assert debug_training_config.training.log_examples is True
+
+
+def test_train_adds_additional_callbacks(
+    mock_build_trainer,
+    mock_build_dataset_mixture,
+    mock_build_model,
+    mock_build_collator,
+    mock_log_params,
+    mock_configure_logger,
+    base_training_config,
+):
+    mock_model = Mock()
+    mock_model.named_modules.return_value = []
+    mock_build_model.return_value = (mock_model, Mock())
+    callback = BaseTrainerCallback()
+
+    train(base_training_config, additional_callbacks=[callback])
+
+    create_trainer_fn = mock_build_trainer.return_value
+    assert callback in create_trainer_fn.call_args.kwargs["callbacks"]
 
 
 def _config_with_collator_kwargs(collator_kwargs):

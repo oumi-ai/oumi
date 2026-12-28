@@ -15,6 +15,7 @@
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
+from typing import Any
 
 from oumi.core.configs.params.base_params import BaseParams
 from oumi.core.configs.params.peft_params import PeftParams
@@ -270,6 +271,21 @@ class TuningParams(BaseParams):
     used.
     """
 
+    tuner_pruner: str | None = None
+    """The pruner to use for stopping unpromising trials early.
+
+    This is specific to the tuner type. For Optuna, this could be "MedianPruner",
+    "SuccessiveHalvingPruner" or "HyperbandPruner". Trials are compared after every
+    evaluation during training, so `eval_strategy` must be set. If not specified, every
+    trial trains to the end.
+    """
+
+    tuner_pruner_kwargs: dict[str, Any] = field(default_factory=dict)
+    """Keyword arguments for the pruner, e.g. `{"n_startup_trials": 3}`.
+
+    Resources and warmup are counted in training steps.
+    """
+
     custom_eval_metrics: list[str] | None = field(default_factory=list)
     """Custom evaluation metrics.
 
@@ -364,6 +380,8 @@ class TuningParams(BaseParams):
                 param_name, param_spec, valid_training_params, "PeftParams"
             )
 
+        self._validate_pruner()
+
         self.tuning_study_name = sanitize_run_name(self.tuning_study_name)
 
         # Validate custom evaluation metrics are registered in Oumi
@@ -390,6 +408,31 @@ class TuningParams(BaseParams):
                     "Unregistered custom_eval_metrics detected: "
                     f"{unknown}. Available evaluation functions: {available}"
                 )
+
+    def _validate_pruner(self) -> None:
+        """Checks that trials report the metric that the pruner compares."""
+        if self.tuner_pruner is None:
+            if self.tuner_pruner_kwargs:
+                raise OumiConfigError("tuner_pruner_kwargs requires tuner_pruner.")
+            return
+        if len(self.evaluation_metrics) != 1:
+            raise OumiConfigError(
+                "tuner_pruner supports a single metric in evaluation_metrics. "
+                f"Actual: {self.evaluation_metrics}"
+            )
+        if self.custom_eval_metrics:
+            raise OumiConfigError(
+                "tuner_pruner does not support custom_eval_metrics, because they are "
+                "computed after training."
+            )
+        if (
+            "eval_strategy" not in self.tunable_training_params
+            and self.fixed_training_params.get("eval_strategy", "no") == "no"
+        ):
+            raise OumiConfigError(
+                "tuner_pruner needs evaluations during training. Set `eval_strategy` "
+                "in fixed_training_params."
+            )
 
     @property
     def telemetry_dir(self) -> Path | None:
