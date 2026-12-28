@@ -27,6 +27,7 @@ from datasets import Dataset
 from datasets.fingerprint import Hasher
 from torch.utils.data import DataLoader
 from transformers import PreTrainedTokenizerBase
+from transformers.trainer_pt_utils import LengthGroupedSampler
 from trl import DPOConfig, DPOTrainer
 
 from oumi.core.trainers.trl_dpo_trainer import TrlDpoTrainer
@@ -494,3 +495,64 @@ def test_prepare_dataset_preserves_disjoint_tool_argument_schemas():
     assert dataset[0]["chosen"][0]["tool_calls"][0]["function"]["arguments"] == (
         '{"case_id": "X"}'
     )
+
+
+def _length_grouping_trainer(dataset, strategy="group_by_length") -> Any:
+    trainer: Any = object.__new__(TrlDpoTrainer)
+    trainer.train_dataset = dataset
+    trainer.processing_class = None
+    trainer.args = SimpleNamespace(
+        train_sampling_strategy=strategy,
+        length_column_name="length",
+        train_batch_size=2,
+        eval_batch_size=2,
+        gradient_accumulation_steps=1,
+        seed=42,
+        data_seed=None,
+        world_size=1,
+    )
+    return trainer
+
+
+def _pairs(lengths, columns=("prompt_ids", "chosen_ids", "rejected_ids")):
+    prompt, chosen, rejected = columns
+    return Dataset.from_list(
+        [{prompt: [1] * p, chosen: [2] * c, rejected: [3] * r} for p, c, r in lengths]
+    )
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [
+        ("prompt_ids", "chosen_ids", "rejected_ids"),
+        ("prompt_input_ids", "chosen_input_ids", "rejected_input_ids"),
+    ],
+)
+def test_train_sampler_groups_pairs_by_length(columns):
+    # Each pair is padded to the prompt plus the longer of its two completions.
+    dataset = _pairs([(1, 1, 9), (1, 1, 1), (5, 5, 1), (1, 2, 1)], columns)
+    trainer = _length_grouping_trainer(dataset)
+
+    sampler = trainer._get_train_sampler()
+
+    assert isinstance(sampler, LengthGroupedSampler)
+    assert sampler.lengths == [10, 2, 10, 3]
+    assert sorted(sampler) == [0, 1, 2, 3]
+
+
+def test_eval_sampler_groups_pairs_by_length():
+    dataset = _pairs([(1, 1, 9), (1, 1, 1)])
+    trainer = _length_grouping_trainer(dataset)
+
+    sampler = trainer._get_eval_sampler(dataset)
+
+    assert isinstance(sampler, LengthGroupedSampler)
+    assert sampler.lengths == [10, 2]
+
+
+def test_sampler_delegates_without_length_grouping():
+    dataset = _pairs([(1, 1, 9), (1, 1, 1)])
+    trainer = _length_grouping_trainer(dataset, strategy="random")
+
+    assert not isinstance(trainer._get_train_sampler(), LengthGroupedSampler)
+    assert not isinstance(trainer._get_eval_sampler(dataset), LengthGroupedSampler)
