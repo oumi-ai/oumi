@@ -23,6 +23,9 @@
 
 ## 🔥 News
 
+- [2026/12] [Oumi v0.10 released](https://github.com/oumi-ai/oumi/releases/tag/v0.10.0) with a verl 0.9.1 GRPO pipeline from preprocessing to export, multi-step tool-use RL, async generation and judging APIs, and Slurm/Modal launchers that can reserve resources before a job is ready
+- [2026/11] New [NL2SQL example](/configs/examples/grpo_verl_nl2sql): train a tool-using agent with GRPO to query real SQLite databases from the Spider dataset
+- [2026/10] Added a LiteLLM inference engine, giving access to 100+ model providers through one interface
 - [2026/09] [Oumi v0.9 released](https://github.com/oumi-ai/oumi/releases/tag/v0.9): an end-to-end stack for agentic, tool-using models, with tool-calling SFT/DPO, executable tool environments, GRPO over any Oumi environment with verl, and a multi-criteria `RubricJudge`.
 - [2026/08] Extended GRPO reinforcement learning to support tool use
 - [2026/07] Added support for tools, environments (simulated, lookup, database), and agentic data synthesis
@@ -44,7 +47,7 @@
 <summary>Older updates</summary>
 
 - [2025/11] [Example notebook to perform RLVF fine-tuning with OpenEnv](https://github.com/oumi-ai/oumi/blob/main/notebooks/Oumi%20-%20OpenEnv%20GRPO%20with%20trl.ipynb), an open source library from the Meta PyTorch team for creating, deploying, and distributing agentic RL environments
-- [2025/10] [Oumi v0.4.1](https://github.com/oumi-ai/oumi/releases/tag/v0.4.1) and [v0.4.2](https://github.com/oumi-ai/oumi/releases/tag/v0.4.2) released] with support for Qwen3-VL and Transformers v4.56, data synthesis documentation and examples, and many bug fixes
+- [2025/10] [Oumi v0.4.1](https://github.com/oumi-ai/oumi/releases/tag/v0.4.1) and [v0.4.2](https://github.com/oumi-ai/oumi/releases/tag/v0.4.2) released with support for Qwen3-VL and Transformers v4.56, data synthesis documentation and examples, and many bug fixes
 - [2025/09] [Oumi v0.4.0 released](https://github.com/oumi-ai/oumi/releases/tag/v0.4.0) with DeepSpeed support, a Hugging Face Hub cache management tool, KTO/Vision DPO trainer support
 - [2025/08] Training and inference support for OpenAI's `gpt-oss-20b` and `gpt-oss-120b`: [recipes here](https://github.com/oumi-ai/oumi/tree/main/configs/recipes/gpt_oss)
 - [2025/08] Aug 14 Webinar - [OpenAI's gpt-oss: Separating the Substance from the Hype](https://youtu.be/g1PkAV7fXn0).
