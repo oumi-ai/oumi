@@ -35,6 +35,7 @@ from oumi.core.types.conversation import Role as ConversationRole
 from oumi.utils.conversation_utils import create_list_of_message_json_dicts
 from oumi.utils.grpo_utils import (
     extract_prompt_images_completion_from_conversation,
+    get_metadata_ground_truth,
 )
 
 try:
@@ -362,9 +363,8 @@ class VerlGrpoTrainer(BaseTrainer):
 
         Supports both single-turn and multi-turn conversations. The prompt is
         returned in verl's chat format (a list of ``{"role", "content"}`` dicts)
-        and the answer is the final assistant message's text (the ground truth).
-        Prompt-only conversations use an empty ground truth for reward functions
-        that score without a reference answer.
+        and the answer is the final assistant message's text, which is never part of
+        the prompt. Prompt-only conversations have an empty answer.
 
         Args:
             example: A dictionary containing the conversation JSON.
@@ -490,21 +490,36 @@ class VerlGrpoTrainer(BaseTrainer):
         prompt_messages, images, answer = (
             VerlGrpoTrainer._extract_prompt_images_answer_from_conversation(example)
         )
+        # The final message is a deprecated fallback; see `_create_dataset_files`.
+        ground_truth = get_metadata_ground_truth(metadata) or answer
         data = {
             "data_source": data_source,
             "prompt": prompt_messages,
             "images": images,
             "ability": "math",
-            "reward_model": {"style": "rule", "ground_truth": answer},
+            "reward_model": {"style": "rule", "ground_truth": ground_truth},
             "extra_info": {
                 "split": split,
                 "index": idx,
-                "answer": answer,
+                "answer": ground_truth,
                 _PROMPT_JSON_EXTRA_INFO_KEY: json.dumps(prompt_messages),
                 "metadata": json.dumps(metadata),
             },
         }
         return data
+
+    @staticmethod
+    def _uses_final_message_as_ground_truth(dataset: Dataset) -> bool:
+        """Whether any converted conversation lacks a ground truth in its metadata.
+
+        Rows without any ground truth and tool-agent rows, which have no `answer`,
+        don't count.
+        """
+        return any(
+            extra_info.get("answer")
+            and not get_metadata_ground_truth(json.loads(extra_info["metadata"]))
+            for extra_info in dataset["extra_info"]
+        )
 
     def _create_dataset_files(
         self, process_fn: _DatasetProcessFn | None = None
@@ -558,6 +573,18 @@ class VerlGrpoTrainer(BaseTrainer):
             )
         eval_dataset.to_parquet(val_file)
         self._val_filepath = str(val_file)
+
+        # Checked here, not during conversion, which runs in several processes that
+        # would each log the warning.
+        if process_fn is not None and any(
+            self._uses_final_message_as_ground_truth(dataset)
+            for dataset in (train_dataset, eval_dataset)
+        ):
+            logger.warning(
+                "Using a conversation's final assistant message as its ground truth is "
+                "deprecated and will be removed in a future release. Put the reference "
+                "answer in each row's metadata under 'ground_truth' instead."
+            )
 
     def _create_config(self) -> DictConfig:
         """Creates a verl config."""

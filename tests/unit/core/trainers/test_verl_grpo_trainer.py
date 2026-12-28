@@ -4,7 +4,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, call, patch
 
+import pandas as pd
 import pytest
+from datasets import Dataset
 from omegaconf import OmegaConf
 
 from oumi.builders.rewards import build_reward_functions
@@ -96,6 +98,101 @@ def test_create_verl_data_entry_single_turn():
     assert entry["extra_info"]["split"] == "train"
     assert entry["extra_info"]["index"] == 7
     assert entry["extra_info"]["answer"] == "4"
+
+
+def test_create_verl_data_entry_prefers_the_metadata_ground_truth():
+    convo = Conversation(
+        messages=[
+            Message(role=Role.USER, content="What is 2+2?"),
+            Message(role=Role.ASSISTANT, content="The answer is 4."),
+        ],
+        metadata={"ground_truth": 4},
+    )
+    entry = VerlGrpoTrainer._create_verl_data_entry_from_conversation(
+        _example(convo), 0, "my_dataset", "train"
+    )
+    assert entry["prompt"] == [{"role": "user", "content": "What is 2+2?"}]
+    assert entry["reward_model"]["ground_truth"] == "4"
+    assert entry["extra_info"]["answer"] == "4"
+
+
+def _conversation(answer: str | None = None, **metadata) -> Conversation:
+    messages = [Message(role=Role.USER, content="What is 2+2?")]
+    if answer is not None:
+        messages.append(Message(role=Role.ASSISTANT, content=answer))
+    return Conversation(messages=messages, metadata=metadata)
+
+
+_TOOL_AGENT_CONVERSATION = _conversation(
+    agent_name="tool_agent",
+    ground_truth="SELECT count(*) FROM t",
+    tools_kwargs={"run_sql": {"create_kwargs": {"schema_sql": "CREATE TABLE t;"}}},
+)
+
+
+@pytest.mark.parametrize(
+    ("train", "validation", "ground_truths", "warns"),
+    [
+        pytest.param(
+            [_conversation("4"), _conversation("5")],
+            [_conversation("6")],
+            ["4", "5", "6"],
+            True,
+            id="fallback_in_both_splits",
+        ),
+        pytest.param(
+            [_conversation("Four.", ground_truth="4")],
+            [_conversation("6")],
+            ["4", "6"],
+            True,
+            id="fallback_in_validation_only",
+        ),
+        pytest.param(
+            [_conversation("Four.", ground_truth="4")],
+            [_conversation(ground_truth="6")],
+            ["4", "6"],
+            False,
+            id="metadata_everywhere",
+        ),
+        pytest.param(
+            [_conversation()],
+            [_conversation()],
+            ["", ""],
+            False,
+            id="no_ground_truth",
+        ),
+        pytest.param(
+            [_TOOL_AGENT_CONVERSATION, _conversation(ground_truth="4")],
+            [_TOOL_AGENT_CONVERSATION],
+            ["SELECT count(*) FROM t", "4", "SELECT count(*) FROM t"],
+            False,
+            id="tool_agent",
+        ),
+    ],
+)
+def test_dataset_files_warn_once_about_the_final_message_fallback(
+    tmp_path, train, validation, ground_truths, warns
+):
+    trainer = _make_trainer_for_config(save_steps=1, save_final_model=False)
+    trainer._cache_dir = tmp_path
+    trainer._train_dataset = Dataset.from_list([_example(c) for c in train])
+    trainer._eval_dataset = Dataset.from_list([_example(c) for c in validation])
+
+    with patch.object(verl_grpo_trainer, "logger") as logger:
+        trainer._create_dataset_files(
+            VerlGrpoTrainer._create_verl_data_entry_from_conversation
+        )
+
+    rows = pd.concat(
+        [
+            pd.read_parquet(trainer._train_filepath),
+            pd.read_parquet(trainer._val_filepath),
+        ]
+    )
+    assert [r["ground_truth"] for r in rows["reward_model"]] == ground_truths
+    assert logger.warning.call_count == int(warns)
+    if warns:
+        assert "is deprecated" in logger.warning.call_args.args[0]
 
 
 def test_create_verl_data_entry_multi_turn():
