@@ -17,7 +17,6 @@ from typing import Any, cast
 from PIL import Image
 from typing_extensions import override
 
-from oumi.builders.processors import build_processor
 from oumi.core.configs.internal.internal_model_config import (
     InternalFeatureFirstDimAction,
     InternalModelConfig,
@@ -121,6 +120,10 @@ class VisionLanguageDpoDataset(BaseDpoDataset):
         if processor is not None:
             self._processor = processor
         elif processor_name is not None and self._tokenizer is not None:
+            # Imported here to avoid a circular import: `oumi.builders` depends on the
+            # datasets in this package.
+            from oumi.builders.processors import build_processor
+
             self._processor = build_processor(
                 processor_name,
                 self._tokenizer,
