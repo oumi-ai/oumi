@@ -86,6 +86,42 @@ class BaseDpoDataset(BaseMapDataset):
             _REJECTED_KEY: self._to_messages_list(rejected_chat, Role.ASSISTANT),
         }
 
+    def _render_prompt_and_responses(self, features: dict) -> tuple[str, str, str]:
+        """Apply the chat template and split the text into prompt and responses."""
+        if self._tokenizer is None:
+            raise ValueError("Tokenizer is required to process a sample.")
+
+        messages = features["prompt"]
+        prompt = self._tokenizer.apply_chat_template(messages, tokenize=False)
+        prompt = cast(str, prompt)
+        # To get only the completion part, render the prompt + chosen/rejected
+        # and then remove the prompt prefix.
+        full_texts = [
+            cast(
+                str,
+                self._tokenizer.apply_chat_template(
+                    messages + features[key], tokenize=False
+                ),
+            )
+            for key in (_CHOSEN_KEY, _REJECTED_KEY)
+        ]
+
+        if not all(text.startswith(prompt) for text in full_texts):
+            # Some templates, e.g. Phi-3's, end the text with an EOS token unless
+            # a generation prompt is requested.
+            prompt = self._tokenizer.apply_chat_template(
+                messages, tokenize=False, add_generation_prompt=True
+            )
+            prompt = cast(str, prompt)
+            if not all(text.startswith(prompt) for text in full_texts):
+                raise ValueError(
+                    "Can't separate the responses from the prompt: the chat template "
+                    "renders the prompt differently when a response follows it."
+                )
+
+        chosen, rejected = (text[len(prompt) :] for text in full_texts)
+        return prompt, chosen, rejected
+
     def _process_sample(
         self,
         features,
@@ -108,24 +144,7 @@ class BaseDpoDataset(BaseMapDataset):
         if self._tokenizer is None:
             raise ValueError("Tokenizer is required to process a sample.")
 
-        # Apply the chat template to the prompt.
-        prompt = self._tokenizer.apply_chat_template(features["prompt"], tokenize=False)
-        prompt = cast(str, prompt)
-
-        # Apply the chat template to the chosen and rejected turns.
-        # To get only the completion part, we tokenizer the prompt + chosen/rejected
-        # and then remove the prompt prefix.
-        prompt_chosen = self._tokenizer.apply_chat_template(
-            features["prompt"] + features["chosen"], tokenize=False
-        )
-        prompt_chosen = cast(str, prompt_chosen)
-        chosen = prompt_chosen[len(prompt) :]
-
-        prompt_rejected = self._tokenizer.apply_chat_template(
-            features["prompt"] + features["rejected"], tokenize=False
-        )
-        prompt_rejected = cast(str, prompt_rejected)
-        rejected = prompt_rejected[len(prompt) :]
+        prompt, chosen, rejected = self._render_prompt_and_responses(features)
 
         # Tokenize the prompt, chosen, and rejected turns.
         prompt_input_ids = self._tokenizer(prompt, add_special_tokens=False)[
