@@ -184,7 +184,7 @@ class AnthropicInferenceEngine(RemoteInferenceEngine):
         ]
 
         if len(system_messages) > 0:
-            system_message = system_messages[0].content
+            system_message = self._system_message_to_anthropic(system_messages[0])
 
             if len(system_messages) > 1:
                 logger.warning(
@@ -356,6 +356,30 @@ class AnthropicInferenceEngine(RemoteInferenceEngine):
             else:
                 result.append({"role": role, "content": blocks})
         return result
+
+    @staticmethod
+    def _system_message_to_anthropic(
+        message: Message,
+    ) -> str | list[dict[str, Any]] | None:
+        """Converts a system message into the value of Anthropic's ``system`` field.
+
+        String content passes through unchanged. List content becomes text
+        blocks, since ``system`` accepts text blocks only.
+
+        Raises:
+            ValueError: If the content has a non-text item, such as an image.
+        """
+        if message.content is None or isinstance(message.content, str):
+            return message.content
+        non_text = sorted(
+            {item.type.value for item in message.content if item.type != Type.TEXT}
+        )
+        if non_text:
+            raise ValueError(
+                "Anthropic system messages only support text content, "
+                f"got: {', '.join(non_text)}"
+            )
+        return AnthropicInferenceEngine._content_to_anthropic_blocks(message)
 
     @staticmethod
     def _effective_anthropic_role(message: Message) -> str:
