@@ -600,6 +600,11 @@ def build_peft_model(
 
     model = get_peft_model(model, lora_config)
 
+    if peft_params.lora_freeze_a:
+        for name, param in model.named_parameters():
+            if "lora_A" in name:
+                param.requires_grad = False
+
     return model
 
 
