@@ -114,6 +114,38 @@ class IndexableValue:
         return len(self._items)
 
 
+class _MissingPlaceholder:
+    """Placeholder kept as-is while resolving later attribute or item lookups."""
+
+    __slots__ = ("_text",)
+
+    def __init__(self, text: str):
+        """Initialize the placeholder with its unbraced field text.
+
+        Args:
+            text: Field text without surrounding braces, such as ``user.name``.
+        """
+        self._text = text
+
+    def __str__(self) -> str:
+        """Return the placeholder with surrounding braces."""
+        return "{" + self._text + "}"
+
+    def __format__(self, format_spec: str) -> str:
+        """Format as the original placeholder text."""
+        return str(self)
+
+    def __getattr__(self, name: str) -> "_MissingPlaceholder":
+        """Keep an attribute lookup on the missing value in the placeholder."""
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return _MissingPlaceholder(f"{self._text}.{name}")
+
+    def __getitem__(self, key: object) -> "_MissingPlaceholder":
+        """Keep an item lookup on the missing value in the placeholder."""
+        return _MissingPlaceholder(f"{self._text}[{key}]")
+
+
 class SafeDict(dict):
     def __init__(self, missing_values_allowed: bool, *args, **kwargs):
         """Initialize the SafeDict with the missing_values_allowed flag."""
@@ -121,11 +153,11 @@ class SafeDict(dict):
         self.placeholder_names = set()
         super().__init__(*args, **kwargs)
 
-    def __missing__(self, key: str) -> str:
+    def __missing__(self, key: str) -> str | _MissingPlaceholder:
         """Handle missing keys in the dictionary."""
         self.placeholder_names.add(key)
         if self.missing_values_allowed:
-            return "{" + key + "}"
+            return _MissingPlaceholder(key)
         else:
             raise ValueError(f"Missing value for placeholder: {key}")
 
