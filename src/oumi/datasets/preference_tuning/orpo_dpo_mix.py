@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from typing_extensions import override
+
 from oumi.core.datasets import BaseDpoDataset
 from oumi.core.registry import register_dataset
 
@@ -36,9 +38,10 @@ class OrpoDpoMix40kDataset(BaseDpoDataset):
 
     Data Fields:
         - source: string
-        - chosen: list of dictionaries with 'content' and 'role' fields
-        - rejected: list of dictionaries with 'content' and 'role' fields
-        - prompt: string
+        - chosen: list of dictionaries with 'content' and 'role' fields, holding the
+          whole conversation (including the prompt)
+        - rejected: same as chosen; only the last message differs
+        - prompt: string, the first user message
         - question: string
 
     See Also:
@@ -48,3 +51,14 @@ class OrpoDpoMix40kDataset(BaseDpoDataset):
     """
 
     default_dataset = "mlabonne/orpo-dpo-mix-40k"
+
+    @override
+    def transform_preference(self, samples: dict) -> dict:
+        """Split the conversations into a shared prompt and the final responses."""
+        chosen = list(samples["chosen"])
+        rejected = list(samples["rejected"])
+        return {
+            "prompt": chosen[:-1],
+            "chosen": chosen[-1:],
+            "rejected": rejected[-1:],
+        }
