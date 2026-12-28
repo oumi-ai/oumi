@@ -143,6 +143,27 @@ model_params = ModelParams(
 )
 ```
 
+**Speculative Decoding**
+
+[Speculative decoding](https://docs.vllm.ai/en/latest/features/speculative_decoding/) guesses several tokens ahead and has the model check them in one step, which can make generation a few times faster without changing its output. It helps the most with small batches, since large batches already keep the GPU busy. Set vLLM's `speculative_config` in `model_kwargs`:
+
+```python
+model_params = ModelParams(
+    model_name="meta-llama/Llama-3.1-8B-Instruct",
+    model_kwargs={
+        # Guess the next tokens from text that is already in the conversation.
+        # Works well when the output repeats the input, such as edits or extraction.
+        "speculative_config": {"method": "ngram", "num_speculative_tokens": 4},
+        # Or, guess with a smaller model that has the same tokenizer:
+        # "speculative_config": {
+        #     "method": "draft_model",
+        #     "model": "meta-llama/Llama-3.2-1B-Instruct",
+        #     "num_speculative_tokens": 4,
+        # },
+    },
+)
+```
+
 **Serving LoRA Adapters**
 
 vLLM supports serving LoRA (Low-Rank Adaptation) adapters, allowing you to use fine-tuned models without loading the full model weights. This is particularly useful when you've fine-tuned a base model and want to serve the adapted version.
