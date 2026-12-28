@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from oumi.datasets.grpo.rewards import gsm8k_reward
@@ -23,6 +25,8 @@ from oumi.datasets.grpo.rewards import gsm8k_reward
         ("#### **72**", "72", 1),
         ("#### **$72**", "72", 1),
         ("#### 72.00", "72", 1),
+        # Punctuation without digits is not an answer
+        ("#### 72\n#### ...", "72", 1),
         # The last answer wins
         ("#### 70\n\nWait, it's #### 72", "72", 1),
     ],
@@ -43,10 +47,19 @@ def test_strict(s, ground_truth, reward):
         ("The answer is 72.", "72", 1),
         ("It costs $1,072.", "1072", 1),
         ("So she earns **$72.00**.", "72", 1),
+        ("The answer is 72 -.", "72", 1),
     ],
 )
 def test_flexible(s, ground_truth, reward):
     assert gsm8k_reward("gsm8k", s, ground_truth, {}, method="flexible") == reward
+
+
+@pytest.mark.parametrize("method", ["strict", "flexible"])
+@pytest.mark.parametrize("filler", [" " * 1_000, "\n" * 1_000, "." * 50_000])
+def test_long_runs_are_fast(method, filler):
+    start = time.perf_counter()
+    assert gsm8k_reward("gsm8k", f"####{filler}x", "72", {}, method=method) == 0
+    assert time.perf_counter() - start < 1
 
 
 def test_scores():

@@ -21,11 +21,11 @@ import re
 
 from oumi.core.registry import RegistryType, register
 
-# A number, without a trailing "." or "," (e.g. when it ends a sentence).
-_NUMBER_PATTERN = r"-?[0-9.,]*[0-9]"
+# Keep these patterns linear, since completions can have long whitespace or dot runs.
+_NUMBER_PATTERN = r"-?[0-9.,]+"
 
 # Models often put markdown bold or a dollar sign between "####" and the answer.
-_STRICT_PATTERN = rf"####\s*\**\s*\$?\s*({_NUMBER_PATTERN})"
+_STRICT_PATTERN = rf"####[\s*$]*({_NUMBER_PATTERN})"
 
 
 def _extract_solution(solution_str, method="strict"):
@@ -37,6 +37,10 @@ def _extract_solution(solution_str, method="strict"):
         solutions = re.findall(_STRICT_PATTERN, solution_str)
     else:
         solutions = re.findall(_NUMBER_PATTERN, solution_str)
+
+    # Drop a trailing "." or "," (e.g. at the end of a sentence), and any match that
+    # has no digits.
+    solutions = [s.rstrip(".,") for s in solutions if re.search("[0-9]", s)]
 
     if len(solutions) == 0:
         # no reward is there is no answer
