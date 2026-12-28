@@ -139,6 +139,27 @@ def test_train_function_passes_debug_flag_correctly(
     assert debug_training_config.training.log_examples is True
 
 
+def test_train_averages_last_checkpoints(
+    mock_build_trainer,
+    mock_build_dataset_mixture,
+    mock_build_model,
+    mock_build_collator,
+    mock_log_params,
+    mock_configure_logger,
+    base_training_config,
+):
+    config = base_training_config
+    config.training.average_last_checkpoints = 3
+    mock_model = Mock()
+    mock_model.named_modules.return_value = []
+    mock_build_model.return_value = (mock_model, Mock())
+
+    with patch("oumi.train.average_last_checkpoints") as mock_average:
+        train(config)
+
+    mock_average.assert_called_once_with(config.training.output_dir, 3)
+
+
 def _config_with_collator_kwargs(collator_kwargs):
     return TrainingConfig(
         data=DataParams(

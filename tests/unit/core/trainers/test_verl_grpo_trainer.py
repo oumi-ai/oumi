@@ -690,6 +690,7 @@ def test_verl_train_saves_final_model():
     trainer = MagicMock()
     config = MagicMock()
     config.training.save_final_model = True
+    config.training.average_last_checkpoints = 0
 
     import ray  # pyright: ignore[reportMissingImports]
 

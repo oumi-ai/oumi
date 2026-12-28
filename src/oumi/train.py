@@ -64,6 +64,7 @@ from oumi.core.processors.base_processor import BaseProcessor
 from oumi.core.tokenizers import BaseTokenizer
 from oumi.core.trainers import BaseTrainer
 from oumi.performance.torch_profiler_utils import torch_profile
+from oumi.utils.checkpoint_utils import average_last_checkpoints
 from oumi.utils.device_utils import (
     log_nvidia_gpu_runtime_info,
 )
@@ -252,6 +253,17 @@ def _save_final_model(trainer: BaseTrainer, config: TrainingConfig) -> None:
 
     logger.info("Saving final model...")
     trainer.save_model(config=config)
+
+    if config.training.average_last_checkpoints > 1:
+        barrier()
+        if is_world_process_zero():
+            logger.info(
+                f"Averaging the last {config.training.average_last_checkpoints} "
+                "checkpoints into the final model..."
+            )
+            average_last_checkpoints(
+                config.training.output_dir, config.training.average_last_checkpoints
+            )
 
 
 def _verl_train(partial_trainer: Callable[[], BaseTrainer], config: TrainingConfig):
