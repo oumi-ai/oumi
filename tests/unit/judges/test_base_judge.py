@@ -269,6 +269,47 @@ class TestJudgeOutput:
         assert judge_output.field_values == {"judgment": False}
         assert judge_output.field_scores == {"judgment": 0.0}
 
+    @pytest.mark.parametrize(
+        ("response_format", "raw_output"),
+        [
+            (
+                JudgeResponseFormat.JSON,
+                "Here is my verdict:\n"
+                '{"explanation": "the reply had </think> in it", "judgment": "Yes"}',
+            ),
+            (
+                JudgeResponseFormat.XML,
+                "Here is my verdict:\n"
+                "<explanation>the reply had </think> in it</explanation>"
+                "<judgment>Yes</judgment>",
+            ),
+        ],
+    )
+    def test_from_raw_output_prose_before_answer_that_quotes_closing_tag(
+        self, response_format, raw_output
+    ):
+        judge_output = JudgeOutput.from_raw_output(
+            raw_output=raw_output,
+            response_format=response_format,
+            output_fields=[
+                JudgeOutputField(
+                    field_key="judgment",
+                    field_type=JudgeOutputType.BOOL,
+                    field_scores=None,
+                ),
+                JudgeOutputField(
+                    field_key="explanation",
+                    field_type=JudgeOutputType.TEXT,
+                    field_scores=None,
+                ),
+            ],
+        )
+
+        assert judge_output.field_values == {
+            "judgment": True,
+            "explanation": "the reply had </think> in it",
+        }
+
     def test_from_raw_output_strips_thinking_tags(self):
         raw_output = "<think>internal reasoning</think><judgment>True</judgment>"
         output_fields = [
