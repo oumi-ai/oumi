@@ -491,6 +491,8 @@ combination_sampling:
     sample_rate: 0.1  # 10% of samples will have hard science questions
 ```
 
+A combination doesn't need to name every sampled attribute: any attribute it leaves out is sampled from its own distribution as usual.
+
 **Passthrough Attributes**: Specify which attributes to include in final output
 
 ```yaml
