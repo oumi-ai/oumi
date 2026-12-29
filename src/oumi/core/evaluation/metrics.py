@@ -106,8 +106,8 @@ def bootstrap(
     lower_percentile = ((1.0 - alpha) / 2.0) * 100
     upper_percentile = (alpha + ((1.0 - alpha) / 2.0)) * 100
 
-    lower_bound = max(0.0, float(np.percentile(scores, lower_percentile)))
-    upper_bound = min(1.0, float(np.percentile(scores, upper_percentile)))
+    lower_bound = float(np.percentile(scores, lower_percentile))
+    upper_bound = float(np.percentile(scores, upper_percentile))
     midpoint = (upper_bound + lower_bound) / 2.0
 
     return midpoint, upper_bound - midpoint

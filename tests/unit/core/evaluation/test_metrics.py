@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from sklearn.metrics import balanced_accuracy_score
+from sklearn.metrics import balanced_accuracy_score, mean_absolute_error
 from sklearn.metrics import f1_score as sklearn_f1_score
 
 from oumi.core.evaluation.metrics import bacc_score, bootstrap, f1_score
@@ -61,3 +61,18 @@ def test_f1_score_with_small_sample_prop_and_ci():
     metric = f1_score(y_true, y_pred, populate_ci=True, n_iter=20, sample_prop=0.05)
     assert metric.value == pytest.approx(sklearn_f1_score(y_true, y_pred))
     assert metric.ci is not None and metric.ci >= 0
+
+
+def _negative_mae(y_true, y_pred):
+    return -mean_absolute_error(y_true, y_pred)
+
+
+@pytest.mark.parametrize(
+    ("metric_fn", "expected"),
+    [(mean_absolute_error, 2.0), (_negative_mae, -2.0)],
+)
+def test_bootstrap_supports_metrics_outside_unit_interval(metric_fn, expected):
+    # Every resample has the same error, so the interval is a single point.
+    midpoint, half_width = bootstrap([0, 0], [2, 2], metric_fn, n_iter=5)
+    assert midpoint == pytest.approx(expected)
+    assert half_width == pytest.approx(0.0)
