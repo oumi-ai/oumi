@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from oumi.cli.alias import _ALIASES, AliasType, try_get_config_name_for_alias
@@ -103,22 +105,53 @@ _RETIRED_ANTHROPIC_MODEL_PREFIXES = (
 )
 
 
+def _anthropic_model_names(node):
+    """Yield model names of Anthropic engine blocks found anywhere in a config."""
+    if isinstance(node, dict):
+        model = node.get("model")
+        if node.get("engine") == "ANTHROPIC" and isinstance(model, dict):
+            yield model.get("model_name") or ""
+        for value in node.values():
+            yield from _anthropic_model_names(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _anthropic_model_names(value)
+
+
 def test_anthropic_api_configs_use_available_models():
-    """The ready-made Anthropic configs should point at models the API still serves."""
+    """Configs and notebooks that call the Anthropic API should use served models."""
     import yaml
 
-    anthropic_dir = _CONFIG_ROOT / "apis" / "anthropic"
-    if not anthropic_dir.exists():
+    if not _CONFIG_ROOT.exists():
         pytest.skip(
             "configs directory not found - this can happen with pip installed oumi"
         )
+    repo_root = _CONFIG_ROOT.parent
 
     retired = []
-    for config_file in sorted(anthropic_dir.glob("*.yaml")):
-        model_name = yaml.safe_load(config_file.read_text())["model"]["model_name"]
-        if model_name.startswith(_RETIRED_ANTHROPIC_MODEL_PREFIXES):
-            retired.append(f"  - {config_file.name}: {model_name}")
-
-    assert not retired, "Configs point at retired Anthropic models:\n" + "\n".join(
-        retired
+    config_files = sorted(_CONFIG_ROOT.rglob("*.yaml")) + sorted(
+        (repo_root / "scripts").rglob("*.yaml")
     )
+    for config_file in config_files:
+        try:
+            config = yaml.safe_load(config_file.read_text())
+        except yaml.YAMLError:
+            continue
+        for model_name in _anthropic_model_names(config):
+            if model_name.startswith(_RETIRED_ANTHROPIC_MODEL_PREFIXES):
+                retired.append(
+                    f"  - {config_file.relative_to(repo_root)}: {model_name}"
+                )
+
+    # Notebooks keep configs inside cell strings, so match the model IDs
+    # directly. Bedrock IDs ("anthropic.claude-...") follow AWS's own schedule.
+    retired_id = re.compile(
+        r"(?<!anthropic\.)\b("
+        + "|".join(re.escape(p) for p in _RETIRED_ANTHROPIC_MODEL_PREFIXES)
+        + r")[\w.-]*"
+    )
+    for notebook in sorted((repo_root / "notebooks").glob("*.ipynb")):
+        for match in retired_id.finditer(notebook.read_text()):
+            retired.append(f"  - {notebook.relative_to(repo_root)}: {match.group(0)}")
+
+    assert not retired, "Anthropic examples use retired models:\n" + "\n".join(retired)

@@ -117,10 +117,10 @@ strategy_params:
 # Inference configuration
 inference_config:
   model:
-    model_name: claude-sonnet-4-20250514
+    model_name: claude-sonnet-5-6
   engine: ANTHROPIC
   generation:
-    max_new_tokens: 1024
+    max_new_tokens: 8192
     temperature: 0.9
   remote_params:
     num_workers: 50

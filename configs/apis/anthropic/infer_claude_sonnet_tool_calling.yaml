@@ -31,8 +31,7 @@ engine: ANTHROPIC
 generation:
   max_new_tokens: 4096
   temperature: 0.3
-  # OpenAI-style values that the engine translates: "auto" → {type: auto},
-  # "required" → {type: any}, "none" → drops the tools field (Anthropic
-  # has no `none` choice), or {"type": "function", "function": {"name":
-  # X}} → {type: tool, name: X}.
+  # Only "auto" and "none" work with this model: it rejects forced tool use,
+  # so "required" and {"type": "function", ...} return HTTP 400. "none"
+  # drops the tools field (Anthropic has no `none` choice).
   tool_choice: "auto"

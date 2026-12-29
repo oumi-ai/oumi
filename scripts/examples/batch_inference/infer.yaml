@@ -3,5 +3,9 @@ model:
 
 engine: ANTHROPIC
 
+# Sonnet 5.6 always thinks, and thinking counts toward this limit.
+generation:
+  max_new_tokens: 8192
+
 remote_params:
   politeness_policy: .5

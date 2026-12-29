@@ -643,7 +643,7 @@ inference_config:
     model_name: "claude-sonnet-5-6"
   engine: ANTHROPIC
   generation:
-    max_new_tokens: 1024
+    max_new_tokens: 8192
     temperature: 0.7
     top_p: 0.9
   remote_params:
