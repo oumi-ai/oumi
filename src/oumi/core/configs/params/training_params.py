@@ -669,6 +669,8 @@ class TrainingParams(BaseParams):
     heuristics (properties of dataset, the number of nodes and/or GPUs, etc).
 
     NOTE: We recommend to benchmark your setup, and configure `True` or `False`.
+
+    `True` is not supported for the TRL_GRPO trainer.
     """
 
     ddp_find_unused_parameters: bool | None = None
@@ -1118,6 +1120,18 @@ class TrainingParams(BaseParams):
         ):
             raise OumiConfigError(
                 "`include_performance_metrics` is not supported for TRL_GRPO trainer."
+            )
+
+        # TRL's GRPOTrainer keeps each batch as a list of raw examples, and Accelerate
+        # can only broadcast tensors. `use_deterministic` turns this option off.
+        if (
+            self.trainer_type == TrainerType.TRL_GRPO
+            and self.dataloader_main_process_only
+            and not self.use_deterministic
+        ):
+            raise OumiConfigError(
+                "`dataloader_main_process_only` is not supported for TRL_GRPO trainer. "
+                "Set it to False or leave it unset."
             )
 
     @property
