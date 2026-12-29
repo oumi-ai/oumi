@@ -83,6 +83,8 @@ See Also:
 
 from __future__ import annotations
 
+import sys
+from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 from oumi.utils import logging
@@ -316,3 +318,19 @@ __all__ = [
     "train",
     "tune",
 ]
+
+
+class _CallableModule(ModuleType):
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        return getattr(self, self.__name__.split(".")[-1])(*args, **kwargs)
+
+
+class _OumiModule(ModuleType):
+    def __setattr__(self, name: str, value: Any) -> None:
+        # `oumi.train` is both a function and a submodule, so keep it callable.
+        if name in __all__ and isinstance(value, ModuleType):
+            value.__class__ = _CallableModule
+        super().__setattr__(name, value)
+
+
+sys.modules[__name__].__class__ = _OumiModule
