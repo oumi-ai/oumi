@@ -5,9 +5,15 @@ from unittest import mock
 from unittest.mock import patch
 
 import jsonlines
+import pydantic
 import pytest
 
-from oumi.core.configs import GenerationParams, InferenceConfig, ModelParams
+from oumi.core.configs import (
+    GenerationParams,
+    GuidedDecodingParams,
+    InferenceConfig,
+    ModelParams,
+)
 from oumi.core.inference import (
     BaseInferenceEngine,
     FailureDetail,
@@ -383,9 +389,7 @@ def test_full_scratch_file(mock_engine):
         conversations = [create_test_conversation(1)]
 
         # Create scratch file with all conversations using engine's actual path
-        mock_engine._dataset_hash = (
-            "8a03cc24121fd45c48ee2950b404ff17f66caa7a04284cd9b8b7aab9cf63996e"
-        )
+        mock_engine._prepare_inference_run(conversations, inference_config)
         actual_scratch_path = Path(mock_engine._get_scratch_filepath(output_path))
         actual_scratch_path.parent.mkdir(parents=True, exist_ok=True)
         actual_scratch_path.touch()
@@ -643,6 +647,56 @@ def test_infer_partial_resumes_from_scratch_after_failure(failing_engine, mock_e
         # Scratch cleaned after the fully successful run.
         scratch_path = Path(mock_engine._get_scratch_filepath(output_path))
         assert not scratch_path.exists()
+
+
+class ShortAnswer(pydantic.BaseModel):
+    answer: str
+
+
+class LongAnswer(pydantic.BaseModel):
+    reasoning: str
+    answer: str
+
+
+@pytest.mark.parametrize(
+    ("first_params", "second_params"),
+    [
+        (GenerationParams(max_new_tokens=10), GenerationParams(max_new_tokens=20)),
+        (
+            GenerationParams(guided_decoding=GuidedDecodingParams(json=ShortAnswer)),
+            GenerationParams(guided_decoding=GuidedDecodingParams(json=LongAnswer)),
+        ),
+    ],
+    ids=["max_new_tokens", "guided_decoding"],
+)
+def test_infer_does_not_resume_with_other_generation_params(
+    failing_engine, mock_engine, first_params, second_params
+):
+    """Answers generated with other params in `inference_config` aren't reused."""
+    with tempfile.TemporaryDirectory() as temp_dir:
+        output_path = str(Path(temp_dir) / "output.jsonl")
+        conversations = [create_test_conversation(idx) for idx in range(3)]
+
+        # The first run saves an answer for the first conversation, then fails.
+        with pytest.raises(RuntimeError, match="Simulated failure"):
+            failing_engine.infer(
+                input=conversations,
+                inference_config=InferenceConfig(
+                    output_path=output_path, generation=first_params
+                ),
+            )
+
+        with patch.object(
+            mock_engine, "_infer_online", wraps=mock_engine._infer_online
+        ) as mock_infer:
+            mock_engine.infer(
+                input=conversations,
+                inference_config=InferenceConfig(
+                    output_path=output_path, generation=second_params
+                ),
+            )
+
+        assert mock_infer.call_args[0][0] == conversations
 
 
 def test_infer_partial_empty_input(mock_engine):

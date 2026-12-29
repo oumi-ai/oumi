@@ -2,13 +2,14 @@ from unittest import mock
 from unittest.mock import patch
 
 import pytest
+import torch
 from tokenizers import Tokenizer
 from tokenizers.models import WordLevel
 from tokenizers.pre_tokenizers import WhitespaceSplit
 from tokenizers.processors import TemplateProcessing
-from transformers import PreTrainedTokenizerFast
+from transformers import BatchEncoding, PreTrainedTokenizerFast
 
-from oumi.core.configs import GenerationParams, ModelParams
+from oumi.core.configs import GenerationParams, InferenceConfig, ModelParams
 from oumi.core.types.conversation import Conversation, Message, Role
 from oumi.inference import NativeTextInferenceEngine
 
@@ -122,3 +123,24 @@ def test_text_engine_does_not_duplicate_bos_from_chat_template():
         "Hello",
         "ASSISTANT:",
     ]
+
+
+def test_infer_does_not_change_the_callers_generation_params():
+    tokenizer = _mock_tokenizer()
+    tokenizer.apply_chat_template.return_value = "Hello"
+    tokenizer.return_value = BatchEncoding({"input_ids": torch.tensor([[5]])})
+    tokenizer.batch_decode.return_value = ["Hi"]
+    engine = _build_engine(tokenizer)
+    engine._model.parameters = lambda: iter([torch.zeros(1)])  # type: ignore
+    engine._model.generate = mock.MagicMock(return_value=torch.tensor([[5, 6, 2]]))
+    config = InferenceConfig(generation=GenerationParams())
+
+    engine.infer(
+        input=[Conversation(messages=[Message(role=Role.USER, content="Hello")])],
+        inference_config=config,
+    )
+
+    # The engine stops at the tokenizer's EOS token, but only sets it for itself.
+    generation_config = engine._model.generate.call_args.kwargs["generation_config"]
+    assert generation_config.eos_token_id == [tokenizer.eos_token_id]
+    assert config.generation == GenerationParams()

@@ -23,13 +23,16 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
+from typing import Any
 
 import jsonlines
+import pydantic
 from hdrh.histogram import HdrHistogram
 from tqdm import tqdm
 
 from oumi.core.configs import (
     GenerationParams,
+    GuidedDecodingParams,
     InferenceConfig,
     ModelParams,
 )
@@ -42,6 +45,23 @@ from oumi.utils.math_utils import is_power_of_two
 _dataset_hash_var: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "oumi_inference_dataset_hash", default=None
 )
+_generation_params_json_var: contextvars.ContextVar[str | None] = (
+    contextvars.ContextVar("oumi_inference_generation_params_json", default=None)
+)
+
+
+def _generation_params_to_json(generation_params: GenerationParams) -> str:
+    """Returns the generation parameters as text, to include them in a hash."""
+
+    def _convert(value: Any) -> Any:
+        if isinstance(value, GuidedDecodingParams):
+            return vars(value)
+        # `guided_decoding.json` can be a Pydantic model class.
+        if isinstance(value, type) and issubclass(value, pydantic.BaseModel):
+            return value.model_json_schema()
+        return str(value)
+
+    return json.dumps(vars(generation_params), default=_convert)
 
 
 @dataclass
@@ -291,6 +311,16 @@ class BaseInferenceEngine(ABC):
             # file; resume across runs only applies when output_path is set.
             dataset_hash = f"{dataset_hash}_{uuid.uuid4().hex}"
         self._dataset_hash = dataset_hash
+
+        # The scratch filepath also depends on the generation parameters. Use the ones
+        # of this run: `inference_config` overrides those the engine was created with.
+        _generation_params_json_var.set(
+            _generation_params_to_json(
+                inference_config.generation
+                if inference_config
+                else self._generation_params
+            )
+        )
 
         completed_conversations = self._load_from_scratch(output_path)
 
@@ -665,8 +695,7 @@ class BaseInferenceEngine(ABC):
         # Always compute the inference hash to ensure cache consistency
         model_params = self._model_params
         model_params_str = json.dumps(dataclasses.asdict(model_params))
-        generation_params = self._generation_params
-        generation_params_str = json.dumps(dataclasses.asdict(generation_params))
+        generation_params_str = _generation_params_json_var.get()
         inference_hash = hashlib.sha256(
             f"{model_params_str}_{generation_params_str}_{self._dataset_hash}".encode()
         ).hexdigest()
