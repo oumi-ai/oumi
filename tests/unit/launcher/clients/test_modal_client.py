@@ -133,14 +133,24 @@ def test_launch_uses_sandbox_id_as_cluster_when_name_omitted(fake_modal):
     assert client.sandboxes_for_cluster("sb-deadbeef") == ["sb-deadbeef"]
 
 
-def test_launch_tags_sandbox_with_cluster_name(fake_modal):
-    """Sandbox is tagged so cleanup can find it across worker restarts."""
+def test_launch_tags_a_named_sandbox_at_creation(fake_modal):
+    """``create`` blocks while the sandbox is queued; cleanup must find it by then."""
     with patch(
         "oumi.launcher.clients.modal_client._import_modal", return_value=fake_modal
     ):
         ModalClient().launch(_job(), cluster_name="my-cluster")
+    _, kwargs = fake_modal.Sandbox.create.call_args
+    assert kwargs["tags"] == {"oumi_cluster": "my-cluster"}
+
+
+def test_launch_tags_an_unnamed_sandbox_with_its_id(fake_modal):
+    """An unnamed launch's cluster is its sandbox ID, known only after creation."""
+    with patch(
+        "oumi.launcher.clients.modal_client._import_modal", return_value=fake_modal
+    ):
+        ModalClient().launch(_job())
     fake_modal.Sandbox.create.return_value.set_tags.assert_called_once_with(
-        {"oumi_cluster": "my-cluster"}
+        {"oumi_cluster": "sb-deadbeef"}
     )
 
 
@@ -151,9 +161,9 @@ def test_launch_swallows_set_tags_failure(fake_modal):
         "oumi.launcher.clients.modal_client._import_modal", return_value=fake_modal
     ):
         client = ModalClient()
-        status = client.launch(_job(), cluster_name="my-cluster")
+        status = client.launch(_job())
     assert status.id == "sb-deadbeef"
-    assert client.sandboxes_for_cluster("my-cluster") == ["sb-deadbeef"]
+    assert client.sandboxes_for_cluster("sb-deadbeef") == ["sb-deadbeef"]
 
 
 def test_find_sandboxes_for_cluster_uses_modal_list(fake_modal):
