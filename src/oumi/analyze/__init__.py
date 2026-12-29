@@ -17,6 +17,8 @@
 from oumi.analyze.analyzers import (
     DataQualityAnalyzer,
     DataQualityMetrics,
+    IfdAnalyzer,
+    IfdMetrics,
     LengthAnalyzer,
     LengthAnalyzerConfig,
     LengthMetrics,
@@ -110,6 +112,8 @@ __all__ = [
     "DataQualityAnalyzer",
     "DataQualityMetrics",
     "DatasetAnalyzer",
+    "IfdAnalyzer",
+    "IfdMetrics",
     "LengthAnalyzer",
     "LengthAnalyzerConfig",
     "LengthMetrics",

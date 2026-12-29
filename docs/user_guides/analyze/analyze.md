@@ -114,6 +114,17 @@ Conversation structure and turn count metrics.
 | `last_turn_role`      | Role of the last message                      |
 
 
+### Instruction-Following Difficulty Analyzer (`ifd`)
+
+Scores how much the prompt helps a small language model predict the last assistant message, as in [Superfiltering](https://arxiv.org/abs/2402.00530). Training on the conversations with the highest scores below 1, such as the top 10%, can match training on the whole dataset. A score of 1 or more means that the prompt doesn't help, which often means that the response doesn't answer it. The model runs on a GPU if one is available.
+
+
+| Metric                | Description                                                              |
+| --------------------- | ------------------------------------------------------------------------ |
+| `ifd_score`           | Perplexity of the response given the prompt, divided by its perplexity alone |
+| `response_perplexity` | Perplexity of the response alone                                         |
+
+
 Use `oumi analyze --list-metrics` to see all available metrics and their descriptions.
 
 ## Working with Results
