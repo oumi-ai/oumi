@@ -58,8 +58,6 @@ def test_f1_score_with_small_sample_prop_and_ci():
     y_true = [1, 0, 1, 0, 1]
     y_pred = [1, 0, 0, 0, 1]
     np.random.seed(0)
-    metric = f1_score(
-        y_true, y_pred, populate_ci=True, n_iter=20, sample_prop=0.05
-    )
+    metric = f1_score(y_true, y_pred, populate_ci=True, n_iter=20, sample_prop=0.05)
     assert metric.value == pytest.approx(sklearn_f1_score(y_true, y_pred))
     assert metric.ci is not None and metric.ci >= 0
