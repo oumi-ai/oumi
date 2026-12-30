@@ -87,8 +87,9 @@ def bootstrap(
     # Combine the true values and predictions into paired data points.
     data = list(zip(y_true, y_pred))
 
-    # Determine the sample size for each bootstrap iteration.
-    n_size = int(len(data) * sample_prop)
+    # Determine the sample size for each bootstrap iteration. Truncation can yield
+    # 0 for small len(data) * sample_prop; sklearn resample requires n_samples >= 1.
+    n_size = max(1, int(len(data) * sample_prop))
 
     # Run bootstrap.
     scores = []  # Metric scores calculated during the bootstrap iterations.
