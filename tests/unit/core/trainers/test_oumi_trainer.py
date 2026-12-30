@@ -342,6 +342,17 @@ def test_get_eval_dataloader(trainer):
     assert dataloader.batch_size == trainer.params.per_device_eval_batch_size
 
 
+def test_train_begin_callback_gets_model(trainer):
+    callback = MagicMock()
+    callback.on_train_begin.side_effect = RuntimeError("stop")
+    trainer.callbacks = [callback]
+
+    with pytest.raises(RuntimeError, match="stop"):
+        trainer.train()
+
+    assert callback.on_train_begin.call_args.kwargs["model"] is trainer.model
+
+
 def test_process_callbacks(trainer):
     mock_callback = MagicMock()
     mock_callback.on_log = MagicMock()

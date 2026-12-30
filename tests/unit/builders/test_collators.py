@@ -175,7 +175,7 @@ def test_build_collator_from_config_padding_free(label_ignore_index, mock_tokeni
 
     assert isinstance(collator, PaddingFreeCollator)
     expected = constants.LABEL_IGNORE_INDEX if label_ignore_index is None else -1
-    assert collator._label_ignore_index == expected
+    assert collator._flatten.separator_id == expected
 
 
 def test_build_collator_from_config_no_collator(mock_tokenizer):

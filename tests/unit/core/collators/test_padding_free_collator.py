@@ -49,6 +49,14 @@ def test_concatenates_examples(padded_collator):
     assert result["labels"].tolist() == [[-100, 2, 3, -100, -100, 6, 7, 8, -100]]
 
 
+def test_does_not_add_labels(padded_collator):
+    batch = [{"input_ids": example["input_ids"]} for example in _BATCH]
+
+    result = PaddingFreeCollator(padded_collator, label_ignore_index=-100)(batch)
+
+    assert set(result) == {"input_ids", "position_ids"}
+
+
 def test_unsupported_keys(padded_collator):
     def collator(batch):
         return {**padded_collator(batch), "pixel_values": torch.zeros(3, 1)}

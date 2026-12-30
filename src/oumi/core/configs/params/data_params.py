@@ -271,9 +271,9 @@ class DatasetSplitParams(BaseParams):
     is spent on padding (https://arxiv.org/abs/2407.09105). This is the most useful
     when example lengths vary a lot. Each batch still has
     `per_device_train_batch_size` examples. Requires the "text_with_padding" or
-    "text_completions_only_with_padding" collator, and a model that uses
-    `position_ids` to separate examples, which includes models in transformers with
-    the flash_attention_2, sdpa or eager attention implementations.
+    "text_completions_only_with_padding" collator, and a transformers model that uses
+    `position_ids` to separate examples. Most do, but recurrent models don't. This is
+    checked when training starts.
     """
 
     stream: bool = False

@@ -23,6 +23,7 @@ from oumi.core.callbacks.hf_mfu_callback import HfMfuTrainerCallback
 from oumi.core.callbacks.metrics_logger_callback import MetricsLoggerCallback
 from oumi.core.callbacks.mfu_callback import MfuTrainerCallback
 from oumi.core.callbacks.nan_inf_detection_callback import NanInfDetectionCallback
+from oumi.core.callbacks.padding_free_check_callback import PaddingFreeCheckCallback
 from oumi.core.callbacks.profiler_step_callback import ProfilerStepCallback
 from oumi.core.callbacks.telemetry_callback import TelemetryCallback
 from oumi.core.configs import TrainerType, TrainingConfig
@@ -64,6 +65,9 @@ def build_training_callbacks(
         result.append(
             MetricsLoggerCallback(output_dir=Path(config.training.output_dir))
         )
+
+    if config.data.train.padding_free:
+        result.append(PaddingFreeCheckCallback())
 
     if not config.training.include_performance_metrics:
         return result

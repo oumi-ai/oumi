@@ -15,7 +15,7 @@
 from collections.abc import Callable
 from typing import Any
 
-import torch
+from transformers import DataCollatorWithFlattening
 
 _SUPPORTED_KEYS = {"input_ids", "labels"}
 
@@ -37,22 +37,23 @@ class PaddingFreeCollator:
             label_ignore_index: The label of tokens that aren't trained on.
         """
         self._collator = collator
-        self._label_ignore_index = label_ignore_index
+        self._flatten = DataCollatorWithFlattening(separator_id=label_ignore_index)
 
-    def __call__(self, batch: list[Any]) -> dict[str, torch.Tensor]:
+    def __call__(self, batch: list[Any]) -> dict[str, Any]:
         """Collates the batch and removes its padding."""
         result = self._collator(batch)
-        mask = result.pop("attention_mask").bool()
+        masks = result.pop("attention_mask").bool()
         if unsupported := set(result) - _SUPPORTED_KEYS:
             raise ValueError(
                 f"Padding-free batches don't support: {sorted(unsupported)}"
             )
-        lengths = mask.sum(dim=1)
-        flat = {key: value[mask].unsqueeze(0) for key, value in result.items()}
-        flat["position_ids"] = torch.cat(
-            [torch.arange(length) for length in lengths.tolist()]
-        ).unsqueeze(0)
-        if "labels" in flat:
-            # Don't predict the first token of an example from the previous example.
-            flat["labels"][0, lengths.cumsum(0) - lengths] = self._label_ignore_index
+        flat = self._flatten(
+            [
+                {key: value[i][mask] for key, value in result.items()}
+                for i, mask in enumerate(masks)
+            ]
+        )
+        if "labels" not in result:
+            # Transformers adds them, but the padded batch doesn't have them either.
+            del flat["labels"]
         return flat

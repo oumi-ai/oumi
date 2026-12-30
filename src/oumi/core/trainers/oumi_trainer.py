@@ -222,6 +222,9 @@ class Trainer(BaseTrainer):
         self.start_time = time.perf_counter()
 
         # Make sure all workers start at the same time.
+        with self.mixed_precision_ctx:
+            self._process_callbacks("on_train_begin")
+
         barrier()
 
         with tqdm(
@@ -870,7 +873,13 @@ class Trainer(BaseTrainer):
         for callback in self.callbacks:
             if hasattr(callback, event):
                 action = getattr(callback, event)
-                action(args=self.params, state=None, control=None, logs=logs)
+                action(
+                    args=self.params,
+                    state=None,
+                    control=None,
+                    model=self.model,
+                    logs=logs,
+                )
 
         return logs
 
