@@ -19,6 +19,7 @@ the base analyzer classes and return typed result models. Each analyzer
 file contains both the analyzer class and its result model for better cohesion.
 """
 
+from oumi.analyze.analyzers.ifd import IfdAnalyzer, IfdAnalyzerConfig, IfdMetrics
 from oumi.analyze.analyzers.length import (
     LengthAnalyzer,
     LengthAnalyzerConfig,
@@ -29,6 +30,9 @@ from oumi.analyze.analyzers.quality import DataQualityAnalyzer, DataQualityMetri
 from oumi.analyze.analyzers.turn_stats import TurnStatsAnalyzer, TurnStatsMetrics
 
 __all__ = [
+    "IfdAnalyzer",
+    "IfdAnalyzerConfig",
+    "IfdMetrics",
     "LengthAnalyzer",
     "LengthAnalyzerConfig",
     "LengthMetrics",

@@ -82,6 +82,14 @@ The `quality` analyzer has no configurable parameters. It always checks for non-
 
 The `turn_stats` analyzer has no configurable parameters. It computes turn counts by role, system message presence, and first/last turn roles.
 
+### `ifd` Analyzer Parameters
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `model_name` | `str` | `openai-community/gpt2` | HuggingFace causal language model that scores the responses |
+| `batch_size` | `int` | `8` | Number of conversations scored at once |
+| `max_length` | `int` | `1024` | Maximum tokens of the prompt and response. The start of the prompt is cut if needed |
+
 ## Tests
 
 Tests validate analysis results against configurable thresholds. Metrics are referenced as `"{id}.{field_name}"` (which equals `"{display_name}.{field_name}"` when `id` is omitted).
