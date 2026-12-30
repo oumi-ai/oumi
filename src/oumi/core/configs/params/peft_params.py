@@ -237,6 +237,18 @@ class PeftParams(BaseParams):
         https://github.com/huggingface/peft/blob/main/src/peft/tuners/lora/config.py
     """
 
+    lora_freeze_a: bool = field(
+        default=False,
+        metadata={"help": "Only train the B matrices of LoRA."},
+    )
+    """Whether to freeze the randomly initialized A matrices and only train B.
+
+    This is LoRA-FA (https://arxiv.org/abs/2308.03303). Training A requires keeping the
+    full input of every LoRA layer until the backward pass, while training B only
+    requires `lora_r` values per token. This saves the most memory without gradient
+    checkpointing and with `lora_dropout` set to 0.
+    """
+
     lora_task_type: TaskType = TaskType.CAUSAL_LM
     """The task type for LoRA adaptation.
 

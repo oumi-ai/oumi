@@ -265,6 +265,7 @@ peft:
   lora_bias: "none"                  # Bias training type
   lora_task_type: "CAUSAL_LM"        # Task type for adaptation
   lora_init_weights: "DEFAULT"       # Initialization of LoRA weights
+  lora_freeze_a: false               # Only train LoRA B to save memory (LoRA-FA)
 
   # Q-LoRA settings
   q_lora: false                      # Enable quantization

@@ -302,6 +302,26 @@ model:
     :::
     ::::
 
+1. Only train the B matrices of LoRA ([LoRA-FA](https://arxiv.org/abs/2308.03303)), so that the inputs of the LoRA layers don't have to be kept for the backward pass. This helps the most when gradient checkpointing is disabled:
+
+    ::::{tab-set-code}
+    :::{code-block} python
+    config = TrainingConfig(
+        training=TrainingParams(use_peft=True),
+        peft=PeftParams(lora_freeze_a=True, lora_dropout=0.0),
+    )
+    :::
+
+    :::{code-block} yaml
+    training:
+        use_peft: true
+
+    peft:
+        lora_freeze_a: true
+        lora_dropout: 0.0
+    :::
+    ::::
+
 ## Distributed Training with FSDP
 
 If you have access to multiple GPUs, you can leverage FSDP to distribute the training process across multiple GPUs. To run FSDP jobs, make sure to invoke your training job with [`torchrun`](https://pytorch.org/docs/stable/elastic/run.html) to run on multiple GPUs/nodes. We also provide the `oumi distributed` wrapper to automatically try to set the flags needed for `torchrun`. For example, you can simply run `oumi distributed torchrun -m oumi train -c path/to/train.yaml`.
