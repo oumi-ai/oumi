@@ -393,6 +393,112 @@ def test_plan_resamples_on_combination_match(planner, mock_permutable_attributes
     )
 
 
+def _make_sampled_attribute(attr_id: str, rates: dict[str, float]):
+    return SampledAttribute(
+        id=attr_id,
+        name=attr_id,
+        description=f"{attr_id} attribute",
+        possible_values=[
+            SampledAttributeValue(
+                id=value_id, name=value_id, description=value_id, sample_rate=rate
+            )
+            for value_id, rate in rates.items()
+        ],
+    )
+
+
+@pytest.fixture
+def three_sampled_attributes():
+    return [
+        _make_sampled_attribute("difficulty", {"easy": 0.5, "hard": 0.5}),
+        _make_sampled_attribute("topic", {"science": 0.5, "history": 0.5}),
+        _make_sampled_attribute("style", {"formal": 0.8, "casual": 0.2}),
+    ]
+
+
+def test_plan_fills_attributes_missing_from_partial_combination(
+    planner, three_sampled_attributes
+):
+    """Rows drawn from a combination get values for attributes it doesn't name."""
+    combination = {"difficulty": "hard", "topic": "science"}
+    params = GeneralSynthesisParams(
+        sampled_attributes=three_sampled_attributes,
+        combination_sampling=[
+            AttributeCombination(combination=combination, sample_rate=0.5)
+        ],
+    )
+    result = planner.plan(params, sample_count=200)
+
+    combination_rows = [
+        row
+        for row in result
+        if all(row.get(attr) == val for attr, val in combination.items())
+    ]
+    assert len(combination_rows) > 0
+    for row in result:
+        assert row.keys() == {"difficulty", "topic", "style"}
+        assert row["style"] in {"formal", "casual"}
+
+
+def test_plan_partial_combination_unnamed_attribute_follows_distribution(
+    planner, three_sampled_attributes
+):
+    """Unnamed attributes follow their own distribution in combination rows."""
+    combination = {"difficulty": "hard", "topic": "science"}
+    params = GeneralSynthesisParams(
+        sampled_attributes=three_sampled_attributes,
+        combination_sampling=[
+            AttributeCombination(combination=combination, sample_rate=0.4)
+        ],
+    )
+    sample_count = 5000
+    result = planner.plan(params, sample_count=sample_count)
+
+    combination_rows = [
+        row
+        for row in result
+        if all(row.get(attr) == val for attr, val in combination.items())
+    ]
+    # Rows not drawn from the combination are redrawn if they match it, so every
+    # matching row was drawn from the combination.
+    assert len(combination_rows) / sample_count == pytest.approx(0.4, abs=0.03)
+    formal_share = sum(row.get("style") == "formal" for row in combination_rows) / len(
+        combination_rows
+    )
+    assert formal_share == pytest.approx(0.8, abs=0.04)
+
+
+def test_plan_combination_rows_do_not_share_state(planner, three_sampled_attributes):
+    """Changing one planned row changes no other row and not the config."""
+    partial = {"difficulty": "hard", "topic": "science"}
+    full = {"difficulty": "easy", "topic": "history", "style": "casual"}
+    params = GeneralSynthesisParams(
+        sampled_attributes=three_sampled_attributes,
+        combination_sampling=[
+            AttributeCombination(combination=dict(partial), sample_rate=0.5),
+            AttributeCombination(combination=dict(full), sample_rate=0.5),
+        ],
+    )
+    # plan() copies each row, so check the attribute rows before that copy.
+    result = planner._plan_permutable_attributes(
+        params.sampled_attributes, params.combination_sampling, 50
+    )
+    snapshot = [dict(row) for row in result]
+
+    for i, row in enumerate(result):
+        row["difficulty"] = "changed"
+        row["extra"] = "added"
+        others = [other for j, other in enumerate(result) if j != i]
+        expected_others = [other for j, other in enumerate(snapshot) if j != i]
+        assert others == expected_others
+        row.clear()
+        row.update(snapshot[i])
+
+    assert params.combination_sampling is not None
+    assert params.combination_sampling[0].combination == partial
+    assert params.combination_sampling[1].combination == full
+
+
 def test_plan_with_no_dataset_sources(planner, mock_permutable_attributes):
     """Dataset plan should still be created if no dataset sources are provided."""
     params = GeneralSynthesisParams(

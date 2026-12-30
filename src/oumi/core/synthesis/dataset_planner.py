@@ -360,16 +360,27 @@ class DatasetPlanner:
                     normalized_override_sample_rates,
                     k=1,
                 )[0]
-                sample_combination = combination_to_sample.combination
+                sample_combination = dict(combination_to_sample.combination)
                 sampled_from_override = True
 
             original_sample_combination = {k: v for k, v in sample_combination.items()}
             # Sample remaining attributes
-            while len(sample_combination.keys()) == 0 or (
-                not sampled_from_override
-                and _check_if_matches_override(
-                    sample_combination,
-                    possible_sampling_overrides,
+            while (
+                len(sample_combination.keys()) == 0
+                # A combination may not name every attribute; fill in the rest.
+                or (
+                    sampled_from_override
+                    and any(
+                        perm_attr.id not in sample_combination
+                        for perm_attr in permutable_attributes
+                    )
+                )
+                or (
+                    not sampled_from_override
+                    and _check_if_matches_override(
+                        sample_combination,
+                        possible_sampling_overrides,
+                    )
                 )
             ):
                 sample_combination = {
