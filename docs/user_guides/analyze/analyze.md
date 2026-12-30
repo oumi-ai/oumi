@@ -127,7 +127,7 @@ Scores how much the prompt helps a small language model predict the last assista
 
 ### Near-Duplicate Analyzer (`near_duplicates`)
 
-Finds conversations that are near-duplicates of an earlier conversation, using MinHash on word n-grams ([Lee et al.](https://arxiv.org/abs/2107.06499)). Duplicates make up a large part of many datasets, and removing them can make training faster and reduce memorization. System messages are ignored.
+Finds conversations that are near-duplicates of an earlier conversation, using MinHash on word n-grams ([Lee et al.](https://arxiv.org/abs/2107.06499)), where each character counts as a word in Chinese and Japanese. Duplicates make up a large part of many datasets, and removing them can make training faster and reduce memorization. System messages are ignored.
 
 
 | Metric              | Description                                               |

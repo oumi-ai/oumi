@@ -14,6 +14,7 @@
 
 """Near-duplicate analyzer implementation."""
 
+import re
 import zlib
 
 import numpy as np
@@ -26,6 +27,10 @@ from oumi.core.types.conversation import Conversation, Role
 __all__ = ["NearDuplicateMetrics", "NearDuplicateAnalyzer"]
 
 _PRIME = (1 << 31) - 1
+# Japanese kana and CJK ideographs, which are written without spaces.
+_CHARS = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
+_CHAR = re.compile(f"[{_CHARS}]")
+_CHAR_OR_WORD = re.compile(rf"[{_CHARS}]|[^\s{_CHARS}]+")
 
 
 class NearDuplicateMetrics(BaseModel):
@@ -58,8 +63,9 @@ class NearDuplicateAnalyzer(ConversationAnalyzer[NearDuplicateMetrics]):
 
     Compares the word n-grams of conversations with MinHash and locality-sensitive
     hashing, as in https://arxiv.org/abs/2107.06499, so the time grows linearly with
-    the dataset size. System messages are ignored, since many datasets share them.
-    The first conversation of a group of near-duplicates is not flagged.
+    the dataset size. In Chinese and Japanese, which are written without spaces, each
+    character counts as a word. System messages are ignored, since many datasets share
+    them. The first conversation of a group of near-duplicates is not flagged.
 
     Example:
         >>> from oumi.analyze.analyzers.near_duplicates import NearDuplicateAnalyzer
@@ -120,15 +126,16 @@ class NearDuplicateAnalyzer(ConversationAnalyzer[NearDuplicateMetrics]):
         }
 
     def _signature(self, conversation: Conversation) -> np.ndarray:
-        words = (
-            " ".join(
-                self.get_text_content(m)
-                for m in conversation.messages
-                if m.role != Role.SYSTEM
-            )
-            .lower()
-            .split()
-        )
+        text = " ".join(
+            self.get_text_content(m)
+            for m in conversation.messages
+            if m.role != Role.SYSTEM
+        ).lower()
+        # Splitting on spaces is faster, so only use the regex when it is needed.
+        if text.isascii() or not _CHAR.search(text):
+            words = text.split()
+        else:
+            words = _CHAR_OR_WORD.findall(text)
         n = min(self.ngram_size, len(words)) or 1
         ngrams = {" ".join(words[i : i + n]) for i in range(len(words) - n + 1)}
         hashes = np.array(

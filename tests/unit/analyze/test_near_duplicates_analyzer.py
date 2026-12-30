@@ -62,6 +62,24 @@ def test_finds_near_duplicates_of_the_first_conversation():
     assert results[4].similarity == 1.0
 
 
+@pytest.mark.parametrize("first_char", [0x4E00, 0x30A0])
+def test_languages_without_spaces(first_char):
+    # Chinese and Japanese (Katakana) text, which have no spaces between words.
+    chars = [chr(first_char + i) for i in range(90)]
+    original = "".join(random.Random(0).choices(chars, k=100))
+    edited = original[:50] + chr(first_char + 95) + original[51:]
+    conversations = [
+        Conversation(messages=[Message(role=Role.USER, content=text)])
+        for text in [original, "".join(random.Random(1).choices(chars, k=100)), edited]
+    ]
+
+    assert _flags(NearDuplicateAnalyzer().analyze_batch(conversations)) == [
+        None,
+        None,
+        0,
+    ]
+
+
 def test_system_prompts_are_ignored():
     system = " ".join(_text(2, num_words=2000))
     conversations = [
