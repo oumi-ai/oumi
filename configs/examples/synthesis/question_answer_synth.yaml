@@ -176,7 +176,7 @@ strategy_params:
 # Example inference configuration
 inference_config:
   model:
-    model_name: claude-3-5-sonnet-20240620
+    model_name: claude-sonnet-5-6
   engine: ANTHROPIC
   generation:
     max_new_tokens: 8192

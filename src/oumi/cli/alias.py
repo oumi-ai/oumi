@@ -409,16 +409,12 @@ _ALIASES: dict[str, dict[AliasType, str]] = {
         AliasType.TRAIN: "oumi://configs/recipes/vision/internvl3/sft/full/train.yaml",
     },
     # Hosted models - Anthropic.
-    "claude-3-5-sonnet": {
-        AliasType.INFER: "oumi://configs/apis/anthropic/infer_claude_3_5_sonnet.yaml",
-        AliasType.EVAL: "oumi://configs/apis/anthropic/eval_claude_3_5_sonnet.yaml",
+    "claude-sonnet-5-6": {
+        AliasType.INFER: "oumi://configs/apis/anthropic/infer_claude_sonnet_5_6.yaml",
+        AliasType.EVAL: "oumi://configs/apis/anthropic/eval_claude_sonnet_5_6.yaml",
     },
-    "claude-3-7-sonnet": {
-        AliasType.INFER: "oumi://configs/apis/anthropic/infer_claude_3_7_sonnet.yaml",
-        AliasType.EVAL: "oumi://configs/apis/anthropic/eval_claude_3_7_sonnet.yaml",
-    },
-    "claude-opus-4-1": {
-        AliasType.INFER: "oumi://configs/apis/anthropic/infer_claude_opus_4_1.yaml",
+    "claude-opus-4-8": {
+        AliasType.INFER: "oumi://configs/apis/anthropic/infer_claude_opus_4_8.yaml",
     },
     # Hosted models - Google Gemini.
     "gemini-1-5-pro": {

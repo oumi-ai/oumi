@@ -24,15 +24,14 @@
 #   - Other inference configs: configs/**/inference/
 
 model:
-  model_name: "claude-sonnet-4-5"
+  model_name: "claude-sonnet-5-6"
 
 engine: ANTHROPIC
 
 generation:
   max_new_tokens: 4096
   temperature: 0.3
-  # OpenAI-style values that the engine translates: "auto" → {type: auto},
-  # "required" → {type: any}, "none" → drops the tools field (Anthropic
-  # has no `none` choice), or {"type": "function", "function": {"name":
-  # X}} → {type: tool, name: X}.
+  # Only "auto" and "none" work with this model: it rejects forced tool use,
+  # so "required" and {"type": "function", ...} return HTTP 400. "none"
+  # drops the tools field (Anthropic has no `none` choice).
   tool_choice: "auto"

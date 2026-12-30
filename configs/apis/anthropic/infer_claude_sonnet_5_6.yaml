@@ -1,5 +1,5 @@
 model:
-  model_name: "claude-3-5-sonnet-latest"
+  model_name: "claude-sonnet-5-6"
 
 engine: ANTHROPIC
 

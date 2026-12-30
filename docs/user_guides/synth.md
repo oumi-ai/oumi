@@ -65,7 +65,7 @@ strategy_params:
 # Configure which AI model to use
 inference_config:
   model:
-    model_name: claude-3-5-sonnet-20240620
+    model_name: claude-sonnet-5-6
   engine: ANTHROPIC
 ```
 
@@ -640,10 +640,10 @@ Configure the model and generation parameters:
 ```yaml
 inference_config:
   model:
-    model_name: "claude-3-5-sonnet-20240620"
+    model_name: "claude-sonnet-5-6"
   engine: ANTHROPIC
   generation:
-    max_new_tokens: 1024
+    max_new_tokens: 8192
     temperature: 0.7
     top_p: 0.9
   remote_params:
