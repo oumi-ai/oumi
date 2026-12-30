@@ -222,6 +222,32 @@ def test_max_prompt_length_passed_to_trl_before_0_28(_mock):
     assert params.to_hf_trainer_kwargs()["max_prompt_length"] == 128
 
 
+def test_dataloader_main_process_only_rejected_for_trl_grpo():
+    with pytest.raises(
+        OumiConfigError, match="`dataloader_main_process_only` is not supported"
+    ):
+        TrainingParams(
+            trainer_type=TrainerType.TRL_GRPO, dataloader_main_process_only=True
+        )
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"dataloader_main_process_only": False},
+        # use_deterministic turns it off.
+        {"dataloader_main_process_only": True, "use_deterministic": True},
+    ],
+)
+def test_trl_grpo_accepts_dataloader_main_process_only_when_off(kwargs):
+    params = TrainingParams(trainer_type=TrainerType.TRL_GRPO, **kwargs)
+
+    accelerator_config = params.to_hf().accelerator_config
+
+    assert isinstance(accelerator_config, AcceleratorConfig)
+    assert not accelerator_config.dispatch_batches
+
+
 @pytest.mark.parametrize("trainer_type", [TrainerType.TRL_GRPO, TrainerType.VERL_GRPO])
 def test_several_reward_functions_are_accepted(trainer_type):
     params = TrainingParams(
