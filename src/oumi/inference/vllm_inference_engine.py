@@ -540,7 +540,11 @@ class VLLMInferenceEngine(BaseInferenceEngine):
             )
 
         # Pass through selected vLLM kwargs from model_kwargs.
-        _VLLM_PASSTHROUGH_KWARGS = ("language_model_only", "hf_config_path")
+        _VLLM_PASSTHROUGH_KWARGS = (
+            "language_model_only",
+            "hf_config_path",
+            "speculative_config",
+        )
         if model_params.model_kwargs:
             for key in _VLLM_PASSTHROUGH_KWARGS:
                 if key in model_params.model_kwargs:

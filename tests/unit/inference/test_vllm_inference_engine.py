@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 from pathlib import Path
@@ -759,6 +760,20 @@ def test_hf_config_path_passed_to_vllm(mock_vllm):
     call_kwargs = mock_vllm.LLM.call_args[1]
     assert call_kwargs.get("hf_config_path") == "Qwen/Qwen3.5-0.8B"
     assert call_kwargs.get("language_model_only") is True
+
+
+@pytest.mark.skipif(vllm_import_failed, reason="vLLM not available")
+def test_speculative_config_passed_to_vllm(mock_vllm):
+    speculative_config = {"method": "ngram", "num_speculative_tokens": 4}
+    params = _get_default_model_params()
+    params.model_kwargs = {"speculative_config": speculative_config}
+    VLLMInferenceEngine(params)
+    args = VLLMInferenceEngine.build_serve_args(params)
+
+    call_kwargs = mock_vllm.LLM.call_args[1]
+    assert call_kwargs.get("speculative_config") == speculative_config
+    index = args.index("--speculative-config")
+    assert json.loads(args[index + 1]) == speculative_config
 
 
 @pytest.mark.skipif(vllm_import_failed, reason="vLLM not available")
