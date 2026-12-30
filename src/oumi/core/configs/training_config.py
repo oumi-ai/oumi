@@ -23,7 +23,7 @@ from oumi.core.configs.params.data_params import DataParams
 from oumi.core.configs.params.deepspeed_params import DeepSpeedParams
 from oumi.core.configs.params.fsdp_params import FSDPParams
 from oumi.core.configs.params.model_params import ModelParams
-from oumi.core.configs.params.peft_params import PeftParams
+from oumi.core.configs.params.peft_params import PeftParams, PeftSaveMode
 from oumi.core.configs.params.training_params import (
     MixedPrecisionDtype,
     TrainerType,
@@ -129,6 +129,26 @@ class TrainingConfig(BaseConfig):
                 "management. "
                 f"Current value: {self.deepspeed.train_batch_size}"
             )
+
+        if self.training.average_last_checkpoints > 1:
+            if trainer_type in (TrainerType.OUMI, TrainerType.VERL_GRPO):
+                raise OumiConfigError(
+                    f"average_last_checkpoints is not supported by {trainer_type}."
+                )
+            if not self.training.save_final_model or not (
+                self.training.save_steps > 0 or self.training.save_epoch
+            ):
+                raise OumiConfigError(
+                    "average_last_checkpoints requires save_final_model, and "
+                    "save_steps or save_epoch."
+                )
+            if self.training.use_peft and (
+                self.peft.peft_save_mode != PeftSaveMode.ADAPTER_ONLY
+            ):
+                raise OumiConfigError(
+                    "average_last_checkpoints only supports the ADAPTER_ONLY "
+                    "peft_save_mode, since checkpoints only contain the adapter."
+                )
 
         # Verify values for model dtype and mixed precision training.
         if self.training.mixed_precision_dtype in [

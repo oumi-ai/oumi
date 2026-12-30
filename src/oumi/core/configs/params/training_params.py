@@ -293,6 +293,19 @@ class TrainingParams(BaseParams):
     training if there's any residual steps left.
     """
 
+    average_last_checkpoints: int = 0
+    """Number of the last checkpoints to average into the final model.
+
+    Averaging the weights of the last checkpoints of a run can generalize better than
+    the last checkpoint alone (https://arxiv.org/abs/2209.14981). The last checkpoint is
+    saved at the end of training, so this includes the final weights. Set `save_steps`
+    so that the checkpoints are close to the end. For LoRA, the A and B matrices are
+    averaged separately, which is close to averaging the updates only when checkpoints
+    are close. Only supported by HF trainers.
+
+    If 0 or 1, the final model is the final weights.
+    """
+
     save_final_model: bool = True
     """Whether to save the model at the end of training.
 

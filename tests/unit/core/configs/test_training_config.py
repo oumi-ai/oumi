@@ -9,6 +9,8 @@ from oumi.core.configs import (
     FSDPParams,
     MixedPrecisionDtype,
     ModelParams,
+    PeftParams,
+    PeftSaveMode,
     TrainerType,
     TrainingConfig,
     TrainingParams,
@@ -241,3 +243,22 @@ def test_lora_fsdp_checkpointing_rejects_fp32_mixed_precision(mixed_precision_dt
 )
 def test_lora_fsdp_checkpointing_allows_other_precision_setups(overrides):
     _lora_mixed_precision_config(**overrides)
+
+
+@pytest.mark.parametrize(
+    "training,peft,match",
+    [
+        (TrainingParams(trainer_type=TrainerType.OUMI), None, "not supported by"),
+        (TrainingParams(save_final_model=False), None, "requires save_final_model"),
+        (TrainingParams(save_steps=0), None, "requires save_final_model"),
+        (
+            TrainingParams(use_peft=True),
+            PeftParams(peft_save_mode=PeftSaveMode.MERGED),
+            "ADAPTER_ONLY",
+        ),
+    ],
+)
+def test_average_last_checkpoints_invalid(training, peft, match):
+    training.average_last_checkpoints = 2
+    with pytest.raises(OumiConfigError, match=match):
+        TrainingConfig(training=training, peft=peft or PeftParams())
