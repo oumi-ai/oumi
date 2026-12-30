@@ -36,7 +36,7 @@ def test_single_turn_row():
             Message(role=Role.USER, content="Pick one."),
             Message(role=Role.ASSISTANT, content="A"),
         ],
-        metadata={"k": "v"},
+        metadata={"ground_truth": "B"},
     )
 
     assert _row(conversation) == {
@@ -45,15 +45,35 @@ def test_single_turn_row():
         "images": [],
         "ability": "math",
         "agent_name": "single_turn_agent",
-        "reward_model": {"style": "rule", "ground_truth": "A"},
+        "reward_model": {"style": "rule", "ground_truth": "B"},
         "extra_info": {
             "split": "train",
             "index": 3,
-            "answer": "A",
-            "metadata": json.dumps({"k": "v"}),
+            "answer": "B",
+            "metadata": json.dumps({"ground_truth": "B"}),
             "prompt_json": json.dumps(prompt),
         },
     }
+
+
+@pytest.mark.parametrize(
+    ("metadata", "ground_truth"),
+    [({}, ""), ({"ground_truth": {"target": 87}}, '{"target": 87}')],
+)
+def test_ground_truth_is_text_and_never_the_final_message(metadata, ground_truth):
+    conversation = Conversation(
+        messages=[
+            Message(role=Role.USER, content="Pick one."),
+            Message(role=Role.ASSISTANT, content="A"),
+        ],
+        metadata=metadata,
+    )
+
+    row = _row(conversation)
+
+    assert row["prompt"] == [{"role": "user", "content": "Pick one."}]
+    assert row["reward_model"]["ground_truth"] == ground_truth
+    assert row["extra_info"]["answer"] == ground_truth
 
 
 def test_image_row_gets_the_image_marker():
@@ -94,6 +114,7 @@ def test_tool_agent_row():
     assert row["reward_model"]["ground_truth"] == "SELECT count(*) FROM t"
     assert row["extra_info"]["need_tools_kwargs"] is True
     assert row["extra_info"]["tools_kwargs"] == tools_kwargs
+    assert json.loads(row["extra_info"]["metadata"]) == conversation.metadata
 
 
 def test_multi_turn_routes_rows_to_the_multistep_loop_unless_they_name_tool_agent():
@@ -237,6 +258,38 @@ def test_conversation_rows_are_converted_and_counted(tmp_path: Path):
     assert [e["split"] for e in table["extra_info"]] == ["train"] * 3
     assert set(table["data_source"]) == {"text_sft"}
     assert "conversation_json" not in table.columns
+
+
+def test_mixed_rows_share_one_parquet_schema(tmp_path: Path):
+    def plain(ground_truth: Any) -> Conversation:
+        return Conversation(
+            messages=[Message(role=Role.USER, content="Pick one.")],
+            metadata={"ground_truth": ground_truth},
+        )
+
+    conversations = [plain("A"), _tool_conversation(), plain({"target": 87})]
+    dataset = Dataset.from_list(
+        [{"conversation_json": convo.to_json()} for convo in conversations]
+    )
+    output_path = tmp_path / "train.parquet"
+
+    with _returning(dataset):
+        write_verl_parquet(
+            _prebuilt_params(),
+            split=DatasetSplit.TRAIN,
+            tokenizer=None,
+            output_path=output_path,
+        )
+
+    table = pd.read_parquet(output_path)
+    assert [json.loads(e["metadata"]) for e in table["extra_info"]] == [
+        convo.metadata for convo in conversations
+    ]
+    assert [r["ground_truth"] for r in table["reward_model"]] == [
+        "A",
+        "SELECT count(*) FROM t",
+        '{"target": 87}',
+    ]
 
 
 def test_rows_already_in_verl_format_are_written_unchanged(tmp_path: Path):

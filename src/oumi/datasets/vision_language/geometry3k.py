@@ -34,7 +34,11 @@ _GEOMETRY3K_INSTRUCTION = (
 
 @register_dataset("hiyouga/geometry3k")
 class Geometry3kDataset(VisionLanguageSftDataset):
-    """Dataset class for the `hiyouga/geometry3k` dataset."""
+    """Dataset class for the `hiyouga/geometry3k` dataset.
+
+    The answer is both the final assistant message and `metadata["ground_truth"]`,
+    where GRPO reward functions get their reference answer.
+    """
 
     default_dataset = "hiyouga/geometry3k"
 
@@ -92,4 +96,4 @@ class Geometry3kDataset(VisionLanguageSftDataset):
             Message(role=Role.ASSISTANT, content=output_text),
         ]
 
-        return Conversation(messages=messages)
+        return Conversation(messages=messages, metadata={"ground_truth": output_text})

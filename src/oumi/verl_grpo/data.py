@@ -26,7 +26,10 @@ from oumi.core.configs import DataParams, DatasetSplit
 from oumi.core.tokenizers import BaseTokenizer
 from oumi.core.types.conversation import Conversation, Message, Role
 from oumi.utils.conversation_utils import create_list_of_message_json_dicts
-from oumi.utils.grpo_utils import extract_prompt_images_completion_from_conversation
+from oumi.utils.grpo_utils import (
+    extract_prompt_images_completion_from_conversation,
+    get_metadata_ground_truth,
+)
 from oumi_verl_ext.tool_episode import MULTISTEP_AGENT_LOOP_NAME
 from oumi_verl_ext.user_episode import MULTITURN_AGENT_LOOP_NAME, USER_CLIENT_CLASS_ENV
 
@@ -49,13 +52,18 @@ def conversation_to_verl_row(
     - oumi's multi-step loop, with `multi_turn` alone;
     - verl's single-turn loop otherwise.
 
-    All but `tool_agent` rows take the final assistant message, if any, as the
-    ground truth.
+    The ground truth is the metadata's `ground_truth`. `tool_agent` rows require it as
+    a string; other rows get it as text, empty if absent, and leave a final assistant
+    message out of the prompt.
     """
     conversation = Conversation.from_json(conversation_json)
     metadata = conversation.metadata or {}
     _validate(conversation.messages, metadata)
-    extra_info: dict[str, Any] = {"split": split, "index": index}
+    extra_info: dict[str, Any] = {
+        "split": split,
+        "index": index,
+        "metadata": json.dumps(metadata),
+    }
     if metadata.get("agent_name") == "tool_agent":
         prompt = create_list_of_message_json_dicts(
             conversation.messages, group_adjacent_same_role_turns=False
@@ -69,11 +77,10 @@ def conversation_to_verl_row(
             "tools_kwargs": metadata["tools_kwargs"],
         }
     else:
-        prompt, images, ground_truth = (
-            extract_prompt_images_completion_from_conversation(
-                {"conversation_json": conversation_json}, allow_prompt_only=True
-            )
+        prompt, images, _ = extract_prompt_images_completion_from_conversation(
+            {"conversation_json": conversation_json}, allow_prompt_only=True
         )
+        ground_truth = get_metadata_ground_truth(metadata)
         if images:
             # verl places the images at an <image> marker in the user message.
             user = next(message for message in prompt if message["role"] == "user")
@@ -86,7 +93,7 @@ def conversation_to_verl_row(
         else:
             agent_name = MULTISTEP_AGENT_LOOP_NAME
         ability = "math"
-        extra_info |= {"answer": ground_truth, "metadata": json.dumps(metadata)}
+        extra_info["answer"] = ground_truth
     # The platform's reward reads the prompt from here.
     extra_info["prompt_json"] = json.dumps(prompt)
     return {

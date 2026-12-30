@@ -346,6 +346,21 @@ The `VERL_GRPO` trainer has a specific format required for its input dataset. Re
 verl requires paths to Parquet files for the training and validation data. Oumi OSS allows you to use HuggingFace Datasets instead by automatically creating the necessary Parquet files before training.
 ```
 
+Datasets of Oumi {class}`~oumi.core.types.conversation.Conversation` objects (for example, `text_sft` with `return_conversations: True`) are converted to this format automatically. Put the reference answer in the conversation's metadata under `ground_truth`:
+
+```python
+{
+    "messages": [{"role": "user", "content": "What is 2 + 2?"}],
+    "metadata": {"ground_truth": "4"},
+}
+```
+
+The reward function receives this value as text in its `ground_truth` argument: strings are passed unchanged, other JSON values are JSON-encoded, and an absent value becomes an empty string. If the conversation ends with an assistant message, that message is never part of the prompt.
+
+```{warning}
+If the metadata has no `ground_truth`, the `VERL_GRPO` trainer uses the text of the final assistant message instead. This fallback is deprecated and will be removed in a future release.
+```
+
 ### Reward function
 
 Instead of training a separate reward model which estimates the reward value of a completion, it is common to use reward functions instead. Both the trl and verl frameworks have specific interfaces required for the reward functions used. These are documented in the [trl documentation](https://huggingface.co/docs/trl/main/en/grpo_trainer#using-a-custom-reward-function) and [verl documentation](https://verl.readthedocs.io/en/latest/preparation/reward_function.html) respectively.

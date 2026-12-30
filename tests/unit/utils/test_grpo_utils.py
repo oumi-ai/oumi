@@ -24,11 +24,28 @@ from oumi.core.types.conversation import (
 from oumi.utils.grpo_utils import (
     extract_prompt_images_completion_from_conversation,
     extract_prompt_images_completion_from_single_turn_conversation,
+    get_metadata_ground_truth,
 )
 
 
 def _example(conversation: Conversation) -> dict:
     return {"conversation_json": conversation.to_json()}
+
+
+@pytest.mark.parametrize(
+    ("metadata", "expected"),
+    [
+        ({"ground_truth": "4"}, "4"),
+        ({"ground_truth": ""}, ""),
+        ({"ground_truth": None}, ""),
+        ({"other": "4"}, ""),
+        ({"ground_truth": 0}, "0"),
+        ({"ground_truth": False}, "false"),
+        ({"ground_truth": {"target": 87, "unit": "é"}}, '{"target": 87, "unit": "é"}'),
+    ],
+)
+def test_get_metadata_ground_truth(metadata, expected):
+    assert get_metadata_ground_truth(metadata) == expected
 
 
 def test_single_turn_conversation():
