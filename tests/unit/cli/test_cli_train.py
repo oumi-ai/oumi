@@ -129,6 +129,26 @@ def test_train_runs(
         assert logger.level == logging.ERROR
 
 
+def test_check_rewards_does_not_train(
+    app,
+    mock_train,
+    mock_limit_per_process_memory,
+    mock_device_cleanup,
+    mock_set_random_seeds,
+    tmp_path,
+):
+    train_yaml_path = str(tmp_path / "train.yaml")
+    config: TrainingConfig = _create_training_config()
+    config.to_yaml(train_yaml_path)
+    with patch("oumi.utils.grpo_reward_check.check_rewards") as mock_check:
+        mock_check.return_value.to_text.return_value = "the report"
+        result = runner.invoke(app, ["--config", train_yaml_path, "--check-rewards"])
+    assert result.exit_code == 0
+    assert "the report" in result.output
+    mock_check.assert_called_once_with(config)
+    mock_train.assert_not_called()
+
+
 def test_train_with_alias_runs(
     app,
     mock_train,

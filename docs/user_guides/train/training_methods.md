@@ -398,6 +398,23 @@ Rules:
 
 This is particularly useful with rubric-based reward functions (see {gh}`RaR datasets <src/oumi/datasets/grpo/rar_dataset.py>`) where a single function is reused across configs with different judge panels or scoring rules.
 
+#### Checking the reward before training
+
+GRPO learns by comparing the completions of a prompt, so it learns nothing when they all get the same reward. Use `--check-rewards` to find this out before you start a long run:
+
+```bash
+oumi train -c configs/examples/letter_counting/grpo/train.yaml --check-rewards
+```
+
+This samples completions for 16 training prompts with the model and sampling settings of your config, scores them with your reward functions, prints a report, and exits without training. The report shows:
+
+- the lowest, mean, and highest reward, and how many completions get a reward above 0
+- how many prompts give every completion the same reward
+- how many completions are cut off by the max completion length
+- completions that end with the expected answer but get no reward (`VERL_GRPO` only)
+
+It prints a warning for numbers that are likely to hurt training. The check runs in a single process and supports text prompts without tools or custom rollout functions.
+
 ### Configuration
 
 #### TRL_GRPO
