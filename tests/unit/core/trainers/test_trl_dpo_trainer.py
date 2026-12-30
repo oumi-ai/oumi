@@ -432,6 +432,7 @@ def test_tokenize_passes_reasoning_as_thinking_to_templates_that_read_it():
     # gpt-oss's template reads an assistant's reasoning only from `thinking`.
     processing_class.chat_template = "{{ message.thinking }}"
     processing_class.apply_chat_template.return_value = {"input_ids": [1]}
+    # Rows loaded with Hugging Face datasets carry every key, filled with None.
     messages = [
         {"role": "user", "content": "2+2?", "reasoning_content": None},
         {"role": "assistant", "content": "4", "reasoning_content": "Add them."},

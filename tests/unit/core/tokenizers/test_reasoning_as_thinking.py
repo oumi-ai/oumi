@@ -1,4 +1,4 @@
-# Copyright 2025 - Oumi
+# Copyright 2026 - Oumi
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -110,6 +110,21 @@ def test_with_reasoning_as_thinking_returns_input_when_nothing_changes():
     ]
 
     assert with_reasoning_as_thinking(messages) is messages
+
+
+def test_with_reasoning_as_thinking_fills_a_thinking_key_set_to_none():
+    # Hugging Face datasets give every message every key, filling missing ones
+    # with None.
+    messages = [
+        {
+            "role": "assistant",
+            "content": "4",
+            "thinking": None,
+            "reasoning_content": "x",
+        }
+    ]
+
+    assert with_reasoning_as_thinking(messages)[0]["thinking"] == "x"
 
 
 def test_apply_chat_template_inputs_renders_reasoning_for_thinking_templates():

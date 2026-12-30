@@ -229,8 +229,10 @@ def with_reasoning_as_thinking(messages: list[dict]) -> list[dict]:
     """Returns the messages with each assistant ``reasoning_content`` as ``thinking``.
 
     For chat templates that read ``thinking`` (see ``chat_template_reads_thinking``).
-    Messages are copied, not modified. A message that already has ``thinking`` keeps
-    it. An assistant message with tool calls *and* content keeps no ``thinking``:
+    Messages are copied, not modified. A message that already has a ``thinking``
+    value keeps it; a ``thinking`` key set to None (as Hugging Face datasets fill in
+    keys that only other rows have) is replaced. An assistant message with tool calls
+    *and* content keeps no ``thinking``:
     gpt-oss renders that content as the step's analysis and raises when a tool-call
     message has both, so such a step renders as it did before.
 
@@ -243,7 +245,7 @@ def with_reasoning_as_thinking(messages: list[dict]) -> list[dict]:
         if (
             message.get("role") == Role.ASSISTANT
             and reasoning
-            and "thinking" not in message
+            and message.get("thinking") is None
             and not (message.get("tool_calls") and message.get("content"))
         ):
             message = {**message, "thinking": reasoning}
