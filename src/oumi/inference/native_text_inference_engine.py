@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import copy
 import warnings
 from typing import cast
 
@@ -269,7 +270,9 @@ class NativeTextInferenceEngine(BaseInferenceEngine):
         Returns:
             object: A list of model responses of shape (num_batches, batch_size).
         """
-        generation_params = (
+        # Copy the params, as the defaults that are filled in below must not end up in
+        # the caller's config: a later run with that config couldn't resume this one.
+        generation_params = copy.copy(
             inference_config.generation
             if inference_config and inference_config.generation
             else self._generation_params
