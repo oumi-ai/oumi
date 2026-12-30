@@ -299,3 +299,7 @@ Usage is recorded whether the request went through `infer()` (online) or `infer_
 - Explore our {doc}`Built-In Judges </user_guides/judge/built_in_judges>` for out-of-the-box evaluation criteria
 - Understand the {doc}`Judge Configuration </user_guides/judge/judge_config>` options
 - Explore {doc}`CLI usage </user_guides/judge/cli_usage>` for command-line evaluation
+
+## Related guides
+
+To run the models your team trains for agents, read the guide to [serving models with vLLM, llama.cpp, SGLang, and cloud APIs](https://oumi.ai/docs/en/latest/user_guides/infer/inference_engines.html). The Oumi Decision Model is an open model with open weights. It has 31B parameters and is built on Gemma. Agents can use it via the Iris API or in your private cloud; see [details on the Oumi Decision Model](https://oumi.ai/blog/iris-decision-model).

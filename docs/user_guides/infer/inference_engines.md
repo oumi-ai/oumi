@@ -1,3 +1,10 @@
+---
+"og:description": "Learn how to run models your team trains with vLLM, llama.cpp, SGLang, and some cloud APIs in Oumi, using Python or the command line."
+myst:
+  html_meta:
+    description: "Learn how to run models your team trains with vLLM, llama.cpp, SGLang, and some cloud APIs in Oumi, using Python or the command line."
+---
+
 # Inference Engines in Oumi: vLLM, llama.cpp, SGLang & Cloud APIs
 
 Oumi's inference API provides a unified interface for multiple inference engines through the `InferenceEngine` class.
@@ -991,3 +998,7 @@ Engines that support batch also support `cancel_batch` and `get_batch_results_pa
 
 - [Configuration Guide](configuration.md) for detailed config options
 - [Common Workflows](common_workflows.md) for usage examples
+
+## Related guides
+
+To evaluate the models your team trains for agents, read the guide to [judging model responses](https://oumi.ai/docs/en/latest/user_guides/judge/judge.html). The Oumi Decision Model is an open model with open weights. It has 31B parameters and is built on Gemma. Agents can use it via the Iris API or in your private cloud; see [details on the Oumi Decision Model](https://oumi.ai/blog/iris-decision-model).
