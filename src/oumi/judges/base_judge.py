@@ -136,15 +136,21 @@ class JudgeOutput(pydantic.BaseModel):
         field_scores = {}
 
         # Strip thinking tags produced by reasoning models before parsing
-        stripped_output = cls._strip_thinking_tags(raw_output)
+        output_without_blocks = cls._strip_thinking_blocks(raw_output)
+        stripped_output = cls._strip_unopened_thinking(output_without_blocks)
 
         # Parse the judge's response based on the expected format
-        if response_format == JudgeResponseFormat.XML:
-            parsed_output = cls._parse_xml_output(stripped_output)
-        elif response_format == JudgeResponseFormat.JSON:
-            parsed_output = cls._parse_json_output(stripped_output)
-        else:  # JudgeResponseFormat.RAW
-            parsed_output = {}
+        parsed_output = cls._parse_output(stripped_output, response_format)
+
+        # The lone closing tag may have been quoted in the answer, in which case
+        # stripping cut the answer itself. Keep the parse with more expected fields.
+        if stripped_output != output_without_blocks:
+            field_keys = {field.field_key for field in output_fields}
+            unstripped = cls._parse_output(output_without_blocks, response_format)
+            if len(field_keys & unstripped.keys()) > len(
+                field_keys & parsed_output.keys()
+            ):
+                parsed_output = unstripped
 
         # Process each expected output field
         for output_field in output_fields:
@@ -184,7 +190,7 @@ class JudgeOutput(pydantic.BaseModel):
         )
 
     @staticmethod
-    def _strip_thinking_tags(text: str) -> str:
+    def _strip_thinking_blocks(text: str) -> str:
         """Remove thinking blocks by reasoning models."""
         return re.sub(
             r"<think(?:ing)?>.*?</think(?:ing)?>",
@@ -192,6 +198,43 @@ class JudgeOutput(pydantic.BaseModel):
             text,
             flags=re.DOTALL | re.IGNORECASE,
         ).strip()
+
+    @staticmethod
+    def _strip_unopened_thinking(text: str) -> str:
+        """Remove reasoning that ends in a closing tag with no opening tag.
+
+        Some chat templates (e.g. DeepSeek-R1, Qwen3 Thinking) put the opening tag in
+        the prompt, so the output holds the reasoning and only a closing tag.
+        """
+        # An output that already starts with the answer has no reasoning in front of
+        # it, so a closing tag further on is part of the answer (e.g. quoted in an
+        # explanation).
+        if text.startswith(("{", "<", "```")):
+            return text
+
+        return re.sub(
+            r"^.*?</think(?:ing)?>",
+            "",
+            text,
+            count=1,
+            flags=re.DOTALL | re.IGNORECASE,
+        ).strip()
+
+    @classmethod
+    def _strip_thinking_tags(cls, text: str) -> str:
+        """Remove all reasoning in front of the answer."""
+        return cls._strip_unopened_thinking(cls._strip_thinking_blocks(text))
+
+    @classmethod
+    def _parse_output(
+        cls, text: str, response_format: JudgeResponseFormat
+    ) -> dict[str, str]:
+        """Parse the judge's response based on the expected format."""
+        if response_format == JudgeResponseFormat.XML:
+            return cls._parse_xml_output(text)
+        if response_format == JudgeResponseFormat.JSON:
+            return cls._parse_json_output(text)
+        return {}  # JudgeResponseFormat.RAW
 
     @classmethod
     def _parse_xml_output(cls, xml_output: str | None) -> dict[str, str]:
