@@ -386,7 +386,7 @@ training:
     rubric_reward:
       judge_panel_path: "configs/projects/judges/rubric_judge_panel.yaml"
     gsm8k:
-      strict: true
+      method: flexible
 ```
 
 Rules:
