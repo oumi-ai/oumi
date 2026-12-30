@@ -39,14 +39,16 @@ def mock_tokenizer():
 
 
 @functools.cache  # same as @cache added in Python 3.9
-def create_test_tokenizer() -> tuple[BaseTokenizer, int]:
+def create_test_tokenizer(
+    pad_token: str = "<|endoftext|>",
+) -> tuple[BaseTokenizer, int]:
     tokenizer = build_tokenizer(
         ModelParams(
             model_name="MlpEncoder",
             torch_dtype_str="float16",
             trust_remote_code=False,
             tokenizer_name="openai-community/gpt2",
-            tokenizer_pad_token="<|endoftext|>",
+            tokenizer_pad_token=pad_token,
         )
     )
     assert tokenizer.pad_token_id
@@ -449,8 +451,10 @@ def test_span_padding_matching_eot_does_not_false_match():
     # Use pad_token_id itself as the EOT template — worst case scenario.
     eot_ids = [pad_token_id]
     content = [_SENTINELS[0], _SENTINELS[1]]
-    # Sequence: [RESP] content (no real EOT), then padding
-    seq = flat(resp, content) + [pad_token_id] * 5
+    # Sequence: [RESP] content (no real EOT). The longer second example makes the
+    # collator pad it.
+    seq = flat(resp, content)
+    longer = flat(resp, _SENTINELS)
 
     collator = TextCompletionsCollatorWithPadding(
         tokenizer=tokenizer,
@@ -458,7 +462,8 @@ def test_span_padding_matching_eot_does_not_false_match():
         train_target="all_assistant_turns",
         end_of_turn_template=str(tokenizer.decode(eot_ids)),
     )
-    batch = collator([{"input_ids": seq}])
+    batch = collator([{"input_ids": seq}, {"input_ids": longer}])
+    assert batch["input_ids"][0, -1] == pad_token_id
     labels = batch["labels"][0].tolist()
 
     # Content should be unmasked — the padding should not act as an EOT.
@@ -466,6 +471,55 @@ def test_span_padding_matching_eot_does_not_false_match():
     assert labels[content_start : content_start + len(content)] == content
     # Padding should be masked.
     assert all(v == IGNORE for v in labels[content_start + len(content) :])
+
+
+@pytest.mark.parametrize("pad_token", ["<|endoftext|>", "<|turn_end|>"])
+@pytest.mark.parametrize(
+    "train_target", ["all_assistant_turns", "final_assistant_turn"]
+)
+def test_end_of_turn_token_shared_with_padding_is_trained(train_target, pad_token):
+    """A tokenizer can use one token to end turns and to pad (DeepSeek-R1 distills).
+
+    The end-of-turn token that closes the last turn is still a training target,
+    whether or not it is also the EOS token.
+    """
+    tokenizer, pad_token_id = create_test_tokenizer(pad_token)
+    resp, _ = get_template_token_ids()
+    short = flat(resp, [_SENTINELS[0]], [pad_token_id])
+    long = flat(resp, _SENTINELS[1:5], [pad_token_id])
+
+    collator = TextCompletionsCollatorWithPadding(
+        tokenizer=tokenizer,
+        response_template=_RESP_STR,
+        train_target=train_target,
+        end_of_turn_template=str(tokenizer.decode([pad_token_id])),
+    )
+    labels = collator([{"input_ids": short}, {"input_ids": long}])["labels"].tolist()
+
+    n = len(resp)
+    assert labels[0] == flat(
+        [IGNORE] * n, [_SENTINELS[0]], [pad_token_id], [IGNORE] * 3
+    )
+    assert labels[1] == flat([IGNORE] * n, _SENTINELS[1:5], [pad_token_id])
+
+
+def test_final_turn_keeps_separate_pad_token_masked():
+    """Padding that is already in `input_ids`, with no mask, stays out of the loss."""
+    tokenizer, pad_token_id = create_test_tokenizer("<|padding|>")
+    assert pad_token_id != tokenizer.eos_token_id
+    resp, _ = get_template_token_ids()
+    response = [_SENTINELS[0], _SENTINELS[1], tokenizer.eos_token_id]
+
+    collator = TextCompletionsCollatorWithPadding(
+        tokenizer=tokenizer,
+        response_template=_RESP_STR,
+        train_target="final_assistant_turn",
+    )
+    batch = collator([{"input_ids": flat(resp, response, [pad_token_id] * 4)}])
+
+    assert batch["labels"][0].tolist() == flat(
+        [IGNORE] * len(resp), response, [IGNORE] * 4
+    )
 
 
 # ---------------------------------------------------------------------------

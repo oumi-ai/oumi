@@ -312,13 +312,17 @@ class DataCollatorForCompletionOnlyLM(DataCollatorForLanguageModeling):
 
             # Compute effective sequence length excluding trailing padding.
             # Prevents false matches when end_of_turn_token_ids overlaps
-            # with the pad token (common: e.g. <|im_end|> = eos = pad).
+            # with the pad token (common: e.g. <|im_end|> = eos = pad). In that
+            # case the final turn's own end-of-turn token looks like padding, so
+            # keep the tokens that the attention mask marks as real.
+            n = len(seq)
             if pad_token_id is not None:
-                n = len(seq)
+                attention_mask = batch.get("attention_mask")
+                keep_real = pad_token_id in eot_ids and attention_mask is not None
                 while n > 0 and seq[n - 1] == pad_token_id:
+                    if keep_real and attention_mask[i, n - 1]:
+                        break
                     n -= 1
-            else:
-                n = len(seq)
 
             # Step 2: find every assistant response start position.
             resp_positions = self._find_pattern(seq[:n], resp_ids)
@@ -416,6 +420,18 @@ class DataCollatorForCompletionOnlyLM(DataCollatorForLanguageModeling):
                     response_token_ids_end_idx = response_token_ids_start_idx + len(
                         self.response_token_ids
                     )
+
+                    # The base collator masks every pad token ID, including the
+                    # response's own end-of-turn token when the tokenizer uses one
+                    # token for both. Only the padding itself should stay masked.
+                    pad_token_id = self.tokenizer.pad_token_id
+                    pad_ends_turn = (
+                        pad_token_id == self.tokenizer.eos_token_id
+                        or pad_token_id in (self.end_of_turn_token_ids or [])
+                    )
+                    if pad_ends_turn and "attention_mask" in batch:
+                        is_real = batch["attention_mask"][i].bool()
+                        batch["labels"][i, is_real] = batch["input_ids"][i, is_real]
 
                     # Make pytorch loss function ignore all tokens up through the end
                     # of the response key
