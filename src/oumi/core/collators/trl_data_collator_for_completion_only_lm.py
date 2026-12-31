@@ -318,9 +318,13 @@ class DataCollatorForCompletionOnlyLM(DataCollatorForLanguageModeling):
             n = len(seq)
             if pad_token_id is not None:
                 attention_mask = batch.get("attention_mask")
-                keep_real = pad_token_id in eot_ids and attention_mask is not None
+                keep_real = pad_token_id in eot_ids
                 while n > 0 and seq[n - 1] == pad_token_id:
-                    if keep_real and attention_mask[i, n - 1]:
+                    if (
+                        keep_real
+                        and attention_mask is not None
+                        and attention_mask[i, n - 1]
+                    ):
                         break
                     n -= 1
 
