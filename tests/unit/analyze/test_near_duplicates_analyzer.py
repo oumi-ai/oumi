@@ -62,12 +62,21 @@ def test_finds_near_duplicates_of_the_first_conversation():
     assert results[4].similarity == 1.0
 
 
-@pytest.mark.parametrize("first_char", [0x4E00, 0x30A0])
+@pytest.mark.parametrize(
+    "first_char",
+    [
+        pytest.param(0x4E00, id="chinese"),
+        pytest.param(0x30A0, id="japanese"),
+        pytest.param(0x0E01, id="thai"),
+        pytest.param(0x0E81, id="lao"),
+        pytest.param(0x1000, id="burmese"),
+        pytest.param(0x1780, id="khmer"),
+    ],
+)
 def test_languages_without_spaces(first_char):
-    # Chinese and Japanese (Katakana) text, which have no spaces between words.
-    chars = [chr(first_char + i) for i in range(90)]
+    chars = [chr(first_char + i) for i in range(30)]
     original = "".join(random.Random(0).choices(chars, k=100))
-    edited = original[:50] + chr(first_char + 95) + original[51:]
+    edited = original[:50] + chr(first_char + 30) + original[51:]
     conversations = [
         Conversation(messages=[Message(role=Role.USER, content=text)])
         for text in [original, "".join(random.Random(1).choices(chars, k=100)), edited]
@@ -78,6 +87,16 @@ def test_languages_without_spaces(first_char):
         None,
         0,
     ]
+
+
+def test_whitespace_is_ignored():
+    conversations = [
+        Conversation(messages=[Message(role=Role.USER, content=text)])
+        for text in ["one two three", "one\n\ntwo  three\n"]
+    ]
+
+    results = NearDuplicateAnalyzer().analyze_batch(conversations)
+    assert results[1].similarity == 1.0
 
 
 def test_system_prompts_are_ignored():
@@ -92,11 +111,11 @@ def test_system_prompts_are_ignored():
 
 @pytest.mark.parametrize("threshold,expected", [(0.25, [None, 0]), (0.5, [None, None])])
 def test_threshold(threshold, expected):
-    # The word sets have a Jaccard similarity of 50 / 150.
-    original = [f"a{i}" for i in range(100)]
+    # Each number is a token, so the Jaccard similarity is about 50 / 150.
+    original = [str(i) for i in range(100, 200)]
     conversations = [
         _conversation(original),
-        _conversation(original[:50] + [f"b{i}" for i in range(50)]),
+        _conversation(original[:50] + [str(i) for i in range(200, 250)]),
     ]
 
     analyzer = NearDuplicateAnalyzer(threshold=threshold, ngram_size=1)
@@ -137,3 +156,8 @@ def test_from_config():
 def test_invalid_threshold(threshold):
     with pytest.raises(ValueError, match="threshold must be in"):
         NearDuplicateAnalyzer(threshold=threshold)
+
+
+def test_invalid_ngram_size():
+    with pytest.raises(ValueError, match="ngram_size must be at least 1"):
+        NearDuplicateAnalyzer(ngram_size=0)

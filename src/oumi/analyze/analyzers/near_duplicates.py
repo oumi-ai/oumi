@@ -14,10 +14,8 @@
 
 """Near-duplicate analyzer implementation."""
 
-import re
-import zlib
-
 import numpy as np
+import tiktoken
 from pydantic import BaseModel, Field
 
 from oumi.analyze.base import ConversationAnalyzer
@@ -27,10 +25,6 @@ from oumi.core.types.conversation import Conversation, Role
 __all__ = ["NearDuplicateMetrics", "NearDuplicateAnalyzer"]
 
 _PRIME = (1 << 31) - 1
-# Japanese kana and CJK ideographs, which are written without spaces.
-_CHARS = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
-_CHAR = re.compile(f"[{_CHARS}]")
-_CHAR_OR_WORD = re.compile(rf"[{_CHARS}]|[^\s{_CHARS}]+")
 
 
 class NearDuplicateMetrics(BaseModel):
@@ -61,11 +55,10 @@ class NearDuplicateMetrics(BaseModel):
 class NearDuplicateAnalyzer(ConversationAnalyzer[NearDuplicateMetrics]):
     """Analyzer that finds conversations that are near-duplicates of earlier ones.
 
-    Compares the word n-grams of conversations with MinHash and locality-sensitive
+    Compares the token n-grams of conversations with MinHash and locality-sensitive
     hashing, as in https://arxiv.org/abs/2107.06499, so the time grows linearly with
-    the dataset size. In Chinese and Japanese, which are written without spaces, each
-    character counts as a word. System messages are ignored, since many datasets share
-    them. The first conversation of a group of near-duplicates is not flagged.
+    the dataset size. System messages are ignored, since many datasets share them. The
+    first conversation of a group of near-duplicates is not flagged.
 
     Example:
         >>> from oumi.analyze.analyzers.near_duplicates import NearDuplicateAnalyzer
@@ -82,7 +75,7 @@ class NearDuplicateAnalyzer(ConversationAnalyzer[NearDuplicateMetrics]):
 
     Args:
         threshold: Minimum estimated Jaccard similarity of near-duplicates.
-        ngram_size: Number of words in each n-gram.
+        ngram_size: Number of tokens in each n-gram.
         num_permutations: Number of MinHash permutations. More are more accurate.
         seed: Seed of the MinHash permutations.
     """
@@ -99,11 +92,20 @@ class NearDuplicateAnalyzer(ConversationAnalyzer[NearDuplicateMetrics]):
         """Initializes the analyzer."""
         if not 0 < threshold <= 1:
             raise ValueError(f"threshold must be in (0, 1]. Actual: {threshold}")
+        if ngram_size < 1:
+            raise ValueError(f"ngram_size must be at least 1. Actual: {ngram_size}")
         self.threshold = threshold
         self.ngram_size = ngram_size
+        # Splits languages other than English into fewer tokens than cl100k_base, so
+        # that an n-gram covers a similar amount of text in most languages.
+        self._tokenizer = tiktoken.get_encoding("o200k_base")
         rng = np.random.default_rng(seed)
-        self._a = rng.integers(1, _PRIME, size=(num_permutations, 1))
-        self._b = rng.integers(0, _PRIME, size=(num_permutations, 1))
+        # The permutations overflow on purpose, which is faster than a modulo.
+        int64 = np.iinfo(np.int64)
+        self._a, self._b = rng.integers(
+            int64.min, int64.max, size=(2, num_permutations, 1)
+        )
+        self._ngram_weights = rng.integers(1, _PRIME, size=ngram_size)
         # Use the fewest bands that still find 99% of pairs at the threshold.
         rows = next(
             r
@@ -131,17 +133,12 @@ class NearDuplicateAnalyzer(ConversationAnalyzer[NearDuplicateMetrics]):
             for m in conversation.messages
             if m.role != Role.SYSTEM
         ).lower()
-        # Splitting on spaces is faster, so only use the regex when it is needed.
-        if text.isascii() or not _CHAR.search(text):
-            words = text.split()
-        else:
-            words = _CHAR_OR_WORD.findall(text)
-        n = min(self.ngram_size, len(words)) or 1
-        ngrams = {" ".join(words[i : i + n]) for i in range(len(words) - n + 1)}
-        hashes = np.array(
-            [zlib.crc32(ngram.encode()) % _PRIME for ngram in ngrams or {""}]
-        )
-        return ((self._a * hashes + self._b) % _PRIME).min(axis=1)
+        # Normalize whitespace, since it is part of the tokens.
+        tokens = self._tokenizer.encode_ordinary(" ".join(text.split())) or [-1]
+        n = min(self.ngram_size, len(tokens))
+        ngrams = np.lib.stride_tricks.sliding_window_view(tokens, n)
+        hashes = ngrams @ self._ngram_weights[:n] % _PRIME
+        return (self._a * hashes + self._b).min(axis=1)
 
     def analyze(self, conversation: Conversation) -> NearDuplicateMetrics:
         """Analyze a single conversation, which has no earlier conversations."""

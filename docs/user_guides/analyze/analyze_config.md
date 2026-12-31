@@ -95,7 +95,7 @@ The `turn_stats` analyzer has no configurable parameters. It computes turn count
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `threshold` | `float` | `0.8` | Minimum estimated Jaccard similarity of near-duplicates |
-| `ngram_size` | `int` | `5` | Number of words in each n-gram |
+| `ngram_size` | `int` | `5` | Number of tokens in each n-gram |
 | `num_permutations` | `int` | `128` | Number of MinHash permutations. More are more accurate, but slower |
 | `seed` | `int` | `0` | Seed of the MinHash permutations |
 
