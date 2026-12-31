@@ -1,5 +1,6 @@
 import tempfile
 import threading
+from functools import partial
 from pathlib import Path
 from unittest import mock
 from unittest.mock import patch
@@ -406,6 +407,20 @@ def test_full_scratch_file(mock_engine):
         assert len(results) == 1
         assert results[0].conversation_id == "test-1"
         assert len(results[0].messages) == 1  # Original, no assistant response in file
+
+
+def test_read_conversations_utf8(mock_engine, tmp_path: Path):
+    path = str(tmp_path / "conversations.jsonl")
+    message = Message(role=Role.USER, content="Résumé 你好")
+    mock_engine._save_conversations([Conversation(messages=[message])], path)
+
+    with patch(
+        "oumi.core.inference.base_inference_engine.open",
+        partial(open, encoding="latin-1"),
+    ):
+        conversations = mock_engine._read_conversations(path)
+
+    assert conversations[0].messages[0].content == message.content
 
 
 def test_final_conversations_saved_to_output_file(mock_engine):

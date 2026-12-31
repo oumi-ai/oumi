@@ -290,7 +290,7 @@ def list_metrics(analyzer_name: str | None = None) -> None:
 def _check_old_config_format(config_path: str) -> None:
     """Check if a config file uses the old AnalyzeConfig (v1) format and exit if so."""
     try:
-        with open(config_path) as f:
+        with open(config_path, encoding="utf-8") as f:
             data = yaml.safe_load(f)
     except Exception:
         return  # Let the normal loader handle errors

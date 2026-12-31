@@ -319,7 +319,7 @@ def resolve_and_fetch_config(
             logger.warning(f"Overwriting existing config at {local_path}")
         local_path.parent.mkdir(parents=True, exist_ok=True)
 
-        with open(local_path, "w") as f:
+        with open(local_path, "w", encoding="utf-8") as f:
             f.write(config_content)
         logger.info(f"Successfully downloaded config to {local_path}")
     except RequestException as e:
