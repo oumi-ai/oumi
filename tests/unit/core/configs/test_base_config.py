@@ -2,8 +2,10 @@ import os
 import tempfile
 from dataclasses import dataclass
 from enum import Enum
+from functools import partial
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from omegaconf import OmegaConf
@@ -364,6 +366,15 @@ def test_config_from_yaml_and_arg_list():
 def test_exception_class_hierarchy():
     """Test that OumiConfigError forms the expected inheritance hierarchy."""
     assert issubclass(OumiConfigError, Exception)
+
+
+def test_read_config_without_interpolation_utf8(tmp_path: Path):
+    path = tmp_path / "config.yaml"
+    content = "prompt: Résumé 你好"
+    path.write_text(content, encoding="utf-8")
+
+    with patch("oumi.core.configs.base_config.open", partial(open, encoding="latin-1")):
+        assert _read_config_without_interpolation(str(path)) == content
 
 
 def test_read_config_without_interpolation_file_not_found():

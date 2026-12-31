@@ -620,7 +620,7 @@ class BaseInferenceEngine(ABC):
             List[Conversation]: A list of conversations read from the file.
         """
         conversations = []
-        with open(input_filepath) as f:
+        with open(input_filepath, encoding="utf-8") as f:
             for line in f:
                 # Only parse non-empty lines.
                 if line.strip():

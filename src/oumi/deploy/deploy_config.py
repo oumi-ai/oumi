@@ -150,7 +150,7 @@ class DeploymentConfig(BaseModel):
         if not path.exists():
             raise FileNotFoundError(f"Config file not found: {config_path}")
 
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             try:
                 raw = yaml.safe_load(f)
             except yaml.YAMLError as exc:

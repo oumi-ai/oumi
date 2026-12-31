@@ -135,7 +135,7 @@ def _read_config_without_interpolation(config_path: str) -> str:
         str: The stringified configuration.
     """
     try:
-        with open(config_path) as f:
+        with open(config_path, encoding="utf-8") as f:
             stringified_config = f.read()
     except (FileNotFoundError, IsADirectoryError, NotADirectoryError) as e:
         raise OumiConfigError(

@@ -1,5 +1,6 @@
 import os
 import tempfile
+from functools import partial
 from pathlib import Path
 from unittest.mock import Mock, call, patch
 
@@ -146,6 +147,16 @@ def test_configure_common_env_vars_fully_preconfigured():
         "ACCELERATE_LOG_LEVEL": "debug",
         "TOKENIZERS_PARALLELISM": "true",
     }
+
+
+def test_resolve_and_fetch_config_writes_utf8(mock_requests, tmp_path: Path):
+    content = "prompt: Résumé"
+    mock_requests.return_value.text = content
+
+    with patch("oumi.cli.cli_utils.open", partial(open, encoding="latin-1")):
+        path = resolve_and_fetch_config("oumi://config.yaml", tmp_path)
+
+    assert path.read_bytes() == content.encode("utf-8")
 
 
 def test_resolve_and_fetch_config_with_oumi_prefix_and_explicit_output_dir(

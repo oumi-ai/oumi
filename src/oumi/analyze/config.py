@@ -242,7 +242,7 @@ class TypedAnalyzeConfig:
         Raises:
             ValueError: If config contains custom code but allow_custom_code=False.
         """
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             data = yaml.safe_load(f)
 
         return cls.from_dict(data, allow_custom_code=allow_custom_code)
