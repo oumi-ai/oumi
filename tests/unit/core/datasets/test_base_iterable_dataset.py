@@ -1,7 +1,24 @@
+import datasets
 import pytest
 import torch
 
-from oumi.core.datasets.base_iterable_dataset import _convert_tensors_for_arrow
+from oumi.core.datasets.base_iterable_dataset import (
+    BaseIterableDataset,
+    _convert_tensors_for_arrow,
+)
+
+
+def test_dataset_path_loads_dataset_saved_to_disk(tmp_path):
+    class _IdentityDataset(BaseIterableDataset):
+        def transform(self, sample):
+            return sample
+
+    rows = [{"text": "first"}, {"text": "second"}]
+    datasets.Dataset.from_list(rows).save_to_disk(tmp_path)
+
+    dataset = _IdentityDataset(dataset_name="unused", dataset_path=str(tmp_path))
+
+    assert list(dataset) == rows
 
 
 def test_convert_scalar_tensor_returns_python_int():
