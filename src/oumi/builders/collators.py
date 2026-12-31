@@ -16,6 +16,7 @@ import warnings
 from collections.abc import Callable
 
 import oumi.core.constants as constants
+from oumi.core.collators.padding_free_collator import PaddingFreeCollator
 from oumi.core.collators.text_collator_with_padding import TextCollatorWithPadding
 from oumi.core.collators.text_completions_collator_with_padding import (
     TextCompletionsCollatorWithPadding,
@@ -771,7 +772,7 @@ def build_collator_from_config(
     # User-provided collator_kwargs override auto-resolved values
     collator_kwargs.update(config_collator_kwargs)
 
-    return build_data_collator(
+    collator = build_data_collator(
         collator_name=collator_name,
         tokenizer=tokenizer,
         max_length=config.model.model_max_length,
@@ -779,3 +780,13 @@ def build_collator_from_config(
         debug=debug,
         **collator_kwargs,
     )
+    if train_split.padding_free:
+        return PaddingFreeCollator(
+            collator,
+            label_ignore_index=(
+                label_ignore_index
+                if label_ignore_index is not None
+                else constants.LABEL_IGNORE_INDEX
+            ),
+        )
+    return collator

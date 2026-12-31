@@ -264,6 +264,18 @@ class DatasetSplitParams(BaseParams):
     if the dataset isn't already tokenized (i.e. has an `input_ids` column).
     """
 
+    padding_free: bool = False
+    """Whether to concatenate the examples of each batch, instead of padding them.
+
+    The examples can't attend to each other, so training is unchanged, but no compute
+    is spent on padding (https://arxiv.org/abs/2407.09105). This is the most useful
+    when example lengths vary a lot. Each batch still has
+    `per_device_train_batch_size` examples. Requires the "text_with_padding" or
+    "text_completions_only_with_padding" collator, and a transformers model that uses
+    `position_ids` to separate examples. Most do, but recurrent models don't. This is
+    checked when training starts.
+    """
+
     stream: bool = False
     """Whether to stream the dataset."""
 
@@ -324,6 +336,16 @@ class DatasetSplitParams(BaseParams):
                 "`train_target` requires "
                 "collator_name='text_completions_only_with_padding', "
                 f"got '{self.collator_name}'."
+            )
+
+        if self.padding_free and self.collator_name not in (
+            "text_with_padding",
+            "text_completions_only_with_padding",
+        ):
+            raise OumiConfigError(
+                "`padding_free` requires the 'text_with_padding' or "
+                f"'text_completions_only_with_padding' collator, got "
+                f"'{self.collator_name}'."
             )
 
         if any([dataset.mixture_proportion is not None for dataset in self.datasets]):

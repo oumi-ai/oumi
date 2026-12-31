@@ -6,6 +6,7 @@ from oumi.builders.callbacks import build_training_callbacks
 from oumi.core.callbacks.metrics_logger_callback import MetricsLoggerCallback
 from oumi.core.callbacks.mfu_callback import MfuTrainerCallback
 from oumi.core.callbacks.nan_inf_detection_callback import NanInfDetectionCallback
+from oumi.core.callbacks.padding_free_check_callback import PaddingFreeCheckCallback
 from oumi.core.callbacks.telemetry_callback import TelemetryCallback
 from oumi.core.configs import (
     TrainingConfig,
@@ -18,6 +19,14 @@ def test_build_training_callbacks_no_performance_metrics():
     result = build_training_callbacks(config, model, None)
     assert len(result) == 1
     assert isinstance(result[0], MetricsLoggerCallback)
+
+
+def test_build_training_callbacks_padding_free():
+    config = TrainingConfig()
+    config.data.train.collator_name = "text_with_padding"
+    config.data.train.padding_free = True
+    result = build_training_callbacks(config, torch.nn.Module(), None)
+    assert any(isinstance(c, PaddingFreeCheckCallback) for c in result)
 
 
 def test_build_training_callbacks_mfu_callback():
