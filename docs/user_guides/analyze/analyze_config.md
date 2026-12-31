@@ -90,6 +90,15 @@ The `turn_stats` analyzer has no configurable parameters. It computes turn count
 | `batch_size` | `int` | `8` | Number of conversations scored at once |
 | `max_length` | `int` | `1024` | Maximum tokens of the prompt and response. The start of the prompt is cut if needed |
 
+### `near_duplicates` Analyzer Parameters
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `threshold` | `float` | `0.8` | Minimum estimated Jaccard similarity of near-duplicates |
+| `ngram_size` | `int` | `5` | Number of tokens in each n-gram |
+| `num_permutations` | `int` | `128` | Number of MinHash permutations. More are more accurate, but slower |
+| `seed` | `int` | `0` | Seed of the MinHash permutations |
+
 ## Tests
 
 Tests validate analysis results against configurable thresholds. Metrics are referenced as `"{id}.{field_name}"` (which equals `"{display_name}.{field_name}"` when `id` is omitted).

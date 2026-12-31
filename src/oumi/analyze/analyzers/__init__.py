@@ -26,6 +26,10 @@ from oumi.analyze.analyzers.length import (
     LengthMetrics,
     Tokenizer,
 )
+from oumi.analyze.analyzers.near_duplicates import (
+    NearDuplicateAnalyzer,
+    NearDuplicateMetrics,
+)
 from oumi.analyze.analyzers.quality import DataQualityAnalyzer, DataQualityMetrics
 from oumi.analyze.analyzers.turn_stats import TurnStatsAnalyzer, TurnStatsMetrics
 
@@ -36,6 +40,8 @@ __all__ = [
     "LengthAnalyzer",
     "LengthAnalyzerConfig",
     "LengthMetrics",
+    "NearDuplicateAnalyzer",
+    "NearDuplicateMetrics",
     "Tokenizer",
     "TurnStatsAnalyzer",
     "TurnStatsMetrics",

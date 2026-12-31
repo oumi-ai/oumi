@@ -125,6 +125,18 @@ Scores how much the prompt helps a small language model predict the last assista
 | `response_perplexity` | Perplexity of the response alone                                         |
 
 
+### Near-Duplicate Analyzer (`near_duplicates`)
+
+Finds conversations that are near-duplicates of an earlier conversation, using MinHash on token n-grams ([Lee et al.](https://arxiv.org/abs/2107.06499)). Duplicates make up a large part of many datasets, and removing them can make training faster and reduce memorization. System messages are ignored.
+
+
+| Metric              | Description                                               |
+| ------------------- | --------------------------------------------------------- |
+| `is_near_duplicate` | The conversation is similar to an earlier one             |
+| `duplicate_of`      | Index of the earlier conversation that this one duplicates |
+| `similarity`        | Estimated Jaccard similarity to the earlier conversation  |
+
+
 Use `oumi analyze --list-metrics` to see all available metrics and their descriptions.
 
 ## Working with Results
