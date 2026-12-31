@@ -134,7 +134,7 @@ class BaseIterableDataset(IterDataPipe, abc.ABC):
     def _load_data(self) -> Iterable[Any]:
         """Loads the dataset from the specified source."""
         if self.dataset_path:
-            result = self._load_local_dataset(self.dataset_path)
+            result = self._load_dataset_from_disk(self.dataset_path)
         else:
             result = self._load_hf_hub_dataset()
 
