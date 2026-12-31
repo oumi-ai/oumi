@@ -27,6 +27,8 @@ from oumi.core.configs import TuningConfig
 from oumi.core.configs.params.tuning_params import ParamType, TuningParams
 from oumi.core.tuners.base_tuner import BaseTuner
 
+_PRUNERS = ("MedianPruner", "SuccessiveHalvingPruner", "HyperbandPruner")
+
 
 class OptunaTuner(BaseTuner):
     """Optuna-based hyperparameter tuner implementation."""
@@ -80,6 +82,18 @@ class OptunaTuner(BaseTuner):
         else:
             self._sampler = optuna.samplers.TPESampler()
 
+        # Initialize pruner. Optuna uses a MedianPruner by default, but it has no effect
+        # on trials that don't report intermediate values.
+        pruner = None
+        if self.tuning_params.tuner_pruner is not None:
+            if self.tuning_params.tuner_pruner not in _PRUNERS:
+                raise ValueError(
+                    f"Unsupported pruner: {self.tuning_params.tuner_pruner}. "
+                    f"Choose from {_PRUNERS}."
+                )
+            pruner_cls = getattr(optuna.pruners, self.tuning_params.tuner_pruner)
+            pruner = pruner_cls(**self.tuning_params.tuner_pruner_kwargs)
+
         # Create study or load existing one
         self._study = optuna.create_study(
             directions=directions,
@@ -87,6 +101,7 @@ class OptunaTuner(BaseTuner):
             study_name=self.tuning_params.tuning_study_name,
             load_if_exists=self.tuning_params.load_if_exists,
             sampler=self._sampler,
+            pruner=pruner,
         )
 
     def suggest_parameters(
@@ -149,10 +164,14 @@ class OptunaTuner(BaseTuner):
 
     def optimize(
         self,
-        objective_fn: Callable[[dict[str, Any], dict[str, Any], int], dict[str, float]],
+        objective_fn: Callable[..., dict[str, float]],
         n_trials: int,
     ) -> None:
-        """Run Optuna optimization."""
+        """Run Optuna optimization.
+
+        If a pruner is set, `objective_fn` also gets a `report_fn` argument to call with
+        the metrics and the step of every evaluation. It returns whether to stop.
+        """
         if self._study is None:
             self.create_study()
 
@@ -160,12 +179,27 @@ class OptunaTuner(BaseTuner):
             # Get suggested parameters
             train_params, peft_params = self.suggest_parameters(trial)
 
+            pruned = False
+
+            def _report(metrics: dict[str, float], step: int) -> bool:
+                nonlocal pruned
+                trial.report(metrics[self.tuning_params.evaluation_metrics[0]], step)
+                pruned = trial.should_prune()
+                return pruned
+
+            use_pruner = self.tuning_params.tuner_pruner is not None
+
             # Run objective function (training + evaluation)
             metrics = objective_fn(
                 train_params,
                 peft_params,
                 trial.number,
+                **({"report_fn": _report} if use_pruner else {}),
             )
+
+            if pruned:
+                assert optuna is not None
+                raise optuna.TrialPruned
 
             # Return metric values in the order specified
             metric_values = [

@@ -23,6 +23,7 @@ def mock_tuning_params():
     params.evaluation_direction = ["minimize", "maximize"]
     params.evaluation_metrics = ["eval_loss", "eval_accuracy"]
     params.tuner_sampler = "TPESampler"
+    params.tuner_pruner = None
     params.storage = None
     params.tuning_study_name = "test_study"
     params.load_if_exists = False
@@ -283,3 +284,59 @@ def test_suggest_invalid_parameters(tuner, mock_tuning_params):
 
     with pytest.raises(ValueError, match=" is not a valid ParamType"):
         tuner.suggest_parameters(trial)
+
+
+def _pruning_params(**kwargs) -> TuningParams:
+    return TuningParams(
+        tuner_pruner="MedianPruner",
+        tuner_pruner_kwargs={"n_startup_trials": 1},
+        fixed_training_params={"eval_strategy": "steps"},
+        **kwargs,
+    )
+
+
+@pytest.mark.parametrize(
+    "pruner", ["MedianPruner", "SuccessiveHalvingPruner", "HyperbandPruner"]
+)
+def test_create_study_with_pruner(pruner, mock_tuning_params):
+    mock_tuning_params.tuner_pruner = pruner
+    mock_tuning_params.tuner_pruner_kwargs = {}
+    tuner = OptunaTuner(mock_tuning_params)
+    tuner.create_study()
+
+    assert tuner._study is not None
+    assert type(tuner._study.pruner).__name__ == pruner
+
+
+def test_create_study_with_invalid_pruner(mock_tuning_params):
+    mock_tuning_params.tuner_pruner = "InvalidPruner"
+
+    with pytest.raises(ValueError, match="Unsupported pruner: InvalidPruner"):
+        OptunaTuner(mock_tuning_params).create_study()
+
+
+@pytest.mark.parametrize(
+    "direction,values", [("minimize", [1.0, 2.0, 0.5]), ("maximize", [1.0, 0.5, 2.0])]
+)
+def test_optimize_prunes_bad_trials(direction, values):
+    tuner = OptunaTuner(_pruning_params(evaluation_direction=[direction]))
+    steps = []
+
+    def objective(train_params, peft_params, trial_number, report_fn):
+        metrics = {"eval_loss": values[trial_number]}
+        for step in (10, 20, 30):
+            steps.append((trial_number, step))
+            if report_fn(metrics, step):
+                break
+        return metrics
+
+    tuner.optimize(objective, n_trials=3)
+
+    assert tuner._study is not None
+    assert [t.state.name for t in tuner._study.trials] == [
+        "COMPLETE",
+        "PRUNED",
+        "COMPLETE",
+    ]
+    assert [step for trial, step in steps if trial == 1] == [10]
+    assert tuner.get_best_trial()["trial_number"] == 2

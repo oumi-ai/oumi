@@ -14,6 +14,7 @@
 
 import copy
 import time
+from collections.abc import Callable
 from pathlib import Path
 from pprint import pformat
 from typing import Any
@@ -21,6 +22,7 @@ from typing import Any
 from oumi.builders import (
     build_tuner,
 )
+from oumi.core.callbacks.eval_report_callback import EvalReportCallback
 from oumi.core.configs import (
     EvaluationConfig,
     PeftParams,
@@ -149,6 +151,7 @@ def tune(
         suggested_training_params: dict[str, Any],
         suggested_peft_params: dict[str, Any],
         trial_number: int,
+        report_fn: Callable[[dict[str, float], int], bool] | None = None,
     ) -> dict[str, float]:
         """Objective function for hyperparameter tuning."""
         # Merge suggested training params with fixed params
@@ -185,7 +188,9 @@ def tune(
         # TODO: This could be a boolean, but I think for the future a dict like this is
         # good.
         eval_results = train(
-            trial_train_config, additional_tuning_kwargs={"some_variable": True}
+            trial_train_config,
+            additional_tuning_kwargs={"some_variable": True},
+            additional_callbacks=[EvalReportCallback(report_fn)] if report_fn else None,
         )
 
         # TODO: Add better support for tuning with custom evaluations results

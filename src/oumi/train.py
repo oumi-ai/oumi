@@ -39,6 +39,7 @@ from oumi.builders import (
     build_training_callbacks,
     is_image_text_llm,
 )
+from oumi.core.callbacks import BaseTrainerCallback
 from oumi.core.configs import (
     DatasetSplit,
     TrainerType,
@@ -334,6 +335,7 @@ def train(
     additional_trainer_kwargs: dict[str, Any] | None = None,
     additional_tuning_kwargs: dict[str, Any] | None = None,
     verbose: bool = False,
+    additional_callbacks: list[BaseTrainerCallback] | None = None,
 ) -> None | dict[str, Any]:
     """Trains a model using the provided configuration."""
     _START_TIME = time.time()
@@ -578,6 +580,7 @@ def train(
     ) as profiler:
         with torch.profiler.record_function("create_trainer"):
             callbacks = build_training_callbacks(config, model, profiler)
+            callbacks.extend(additional_callbacks or [])
 
             trainer = create_trainer_fn(
                 model=model,
