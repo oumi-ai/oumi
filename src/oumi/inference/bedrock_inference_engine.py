@@ -13,17 +13,27 @@
 # limitations under the License.
 
 import asyncio
+import io
 import os
 from typing import Any
 
 import aiohttp
+import PIL.Image
 from tqdm.asyncio import tqdm
 from typing_extensions import override
 
 from oumi.core.configs import GenerationParams, ModelParams, RemoteParams
-from oumi.core.types.conversation import Conversation, FinishReason, Message, Role
+from oumi.core.types.conversation import (
+    ContentItem,
+    Conversation,
+    FinishReason,
+    Message,
+    Role,
+)
 from oumi.inference.adaptive_semaphore import PoliteAdaptiveSemaphore
 from oumi.inference.remote_inference_engine import RemoteInferenceEngine
+from oumi.utils.conversation_utils import load_image_bytes_to_content_item
+from oumi.utils.image_utils import create_png_bytes_from_image_bytes
 from oumi.utils.logging import logger
 
 try:
@@ -36,6 +46,8 @@ except ModuleNotFoundError:
 _CONTENT_KEY: str = "content"
 _ROLE_KEY: str = "role"
 _AWS_REGION_ENV_VAR: str = "AWS_REGION"
+# https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_ImageBlock.html
+_BEDROCK_IMAGE_FORMATS: tuple[str, ...] = ("png", "jpeg", "gif", "webp")
 
 
 class BedrockInferenceEngine(RemoteInferenceEngine):
@@ -172,26 +184,50 @@ class BedrockInferenceEngine(RemoteInferenceEngine):
                 logger.warning(f"Skipping message with unsupported role: {m.role}")
                 continue
 
-            content_blocks: list[dict] = []
-            if m.contains_single_text_content_item_only():
-                content_blocks = [{"text": m.text_content_items[0].content}]
-            elif m.contains_images():
-                img = m.image_content_items[0]
-                if getattr(img, "binary", None):
-                    content_blocks = [{"image": {"source": {"bytes": img.binary}}}]
-                else:
-                    uri = img.content or ""
-                    if uri.startswith("s3://"):
-                        content_blocks = [
-                            {"image": {"source": {"s3Location": {"uri": uri}}}}
-                        ]
-                    else:
-                        content_blocks = [{"image": {"source": {"url": uri}}}]
-            else:
-                content_blocks = [{"text": m.compute_flattened_text_content()}]
-
-            result.append({"role": bedrock_role, "content": content_blocks})
+            result.append(
+                {"role": bedrock_role, "content": self._to_bedrock_content_blocks(m)}
+            )
         return result
+
+    def _to_bedrock_content_blocks(self, message: Message) -> list[dict[str, Any]]:
+        """Converts a message's content into a list of Bedrock content blocks."""
+        if not message.contains_images():
+            return [{"text": message.compute_flattened_text_content()}]
+        return [
+            self._to_bedrock_image_block(item)
+            if item.is_image()
+            else {"text": item.content or ""}
+            for item in message.content_items
+        ]
+
+    @staticmethod
+    def _to_bedrock_image_block(item: ContentItem) -> dict[str, Any]:
+        """Converts an image content item into a Bedrock image block.
+
+        Bedrock takes image bytes or an S3 location, and the format of either. It
+        does not fetch other URLs, so those images are downloaded here.
+        """
+        uri = item.content or ""
+        if not item.binary and uri.startswith("s3://"):
+            extension = uri.rpartition(".")[2].lower()
+            image_format = "jpeg" if extension == "jpg" else extension
+            if image_format not in _BEDROCK_IMAGE_FORMATS:
+                raise ValueError(
+                    f"Cannot tell the image format of '{uri}' from its extension. "
+                    f"Bedrock accepts: {', '.join(_BEDROCK_IMAGE_FORMATS)}."
+                )
+            source: dict[str, Any] = {"s3Location": {"uri": uri}}
+            return {"image": {"format": image_format, "source": source}}
+
+        if not item.binary:
+            item = load_image_bytes_to_content_item(item)
+        image_bytes = item.binary or b""
+        with PIL.Image.open(io.BytesIO(image_bytes)) as image:
+            image_format = (image.format or "").lower()
+        if image_format not in _BEDROCK_IMAGE_FORMATS:
+            image_bytes = create_png_bytes_from_image_bytes(image_bytes)
+            image_format = "png"
+        return {"image": {"format": image_format, "source": {"bytes": image_bytes}}}
 
     @override
     def list_models(self, chat_only: bool = True) -> list[str]:
@@ -295,8 +331,12 @@ class BedrockInferenceEngine(RemoteInferenceEngine):
             else semaphore
         )
         async with semaphore_or_controller:
-            api_input = self._convert_conversation_to_api_input(
-                conversation, generation_params, model_params
+            # Converting may download images, which would block the event loop.
+            api_input = await asyncio.to_thread(
+                self._convert_conversation_to_api_input,
+                conversation,
+                generation_params,
+                model_params,
             )
             failure_reason: str | None = None
             for attempt in range(remote_params.max_retries + 1):
