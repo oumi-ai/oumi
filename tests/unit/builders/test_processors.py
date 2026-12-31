@@ -7,10 +7,15 @@ import PIL.Image
 import pytest
 import torch
 import transformers
+from tokenizers import Tokenizer
+from tokenizers.models import WordLevel
+from tokenizers.pre_tokenizers import WhitespaceSplit
+from tokenizers.processors import TemplateProcessing
 
 from oumi.builders import build_chat_template, build_processor, build_tokenizer
 from oumi.core.configs import ModelParams
 from oumi.core.processors.base_processor import BaseProcessor
+from oumi.core.processors.default_processor import DefaultProcessor
 from oumi.core.tokenizers.base_tokenizer import BaseTokenizer
 from oumi.core.types.conversation import ContentItem, Message, Role, Type
 
@@ -406,3 +411,37 @@ def test_processor_apply_chat_template_multimodal_text_content():
     prompt = processor.apply_chat_template(messages)
     assert isinstance(prompt, str)
     assert "Describe the following:" in prompt
+
+
+@pytest.mark.parametrize("template_renders_bos", [True, False])
+def test_processor_adds_exactly_one_bos(template_renders_bos: bool):
+    # Like Llama 3.2 Vision: the tokenizer adds BOS on encode, and the chat template
+    # may render it too.
+    vocab = {t: i for i, t in enumerate(["<pad>", "<s>", "<unk>", "user:", "Hello"])}
+    backend = Tokenizer(WordLevel(vocab=vocab, unk_token="<unk>"))
+    backend.pre_tokenizer = WhitespaceSplit()  # type: ignore
+    backend.post_processor = TemplateProcessing(  # type: ignore
+        single="<s> $A", special_tokens=[("<s>", vocab["<s>"])]
+    )
+    tokenizer = transformers.PreTrainedTokenizerFast(
+        tokenizer_object=backend, bos_token="<s>", pad_token="<pad>", unk_token="<unk>"
+    )
+    tokenizer.chat_template = ("{{ bos_token }}" if template_renders_bos else "") + (
+        "{% for message in messages %}"
+        "{{ message['role'] + ': ' + message['content'] }}{% endfor %}"
+    )
+    processor = DefaultProcessor(
+        "test-vlm",
+        transformers.LlavaProcessor(
+            image_processor=transformers.CLIPImageProcessor(),
+            tokenizer=tokenizer,
+            patch_size=14,
+        ),
+        tokenizer,  # type: ignore
+        label_ignore_index=None,
+    )
+
+    prompt = processor.apply_chat_template([Message(role=Role.USER, content="Hello")])
+    input_ids = processor(text=[prompt])["input_ids"][0].tolist()
+
+    assert tokenizer.convert_ids_to_tokens(input_ids) == ["<s>", "user:", "Hello"]

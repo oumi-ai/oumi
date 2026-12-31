@@ -193,6 +193,13 @@ class DefaultProcessor(BaseProcessor):
         Returns:
             transformers.BatchEncoding: The model-specific input features.
         """
+        # If the chat template already rendered BOS, keep the tokenizer from adding a
+        # second one, like `transformers.ProcessorMixin.apply_chat_template()`. Some
+        # remote processors reject the argument, so only pass it when it's needed.
+        bos_token = getattr(self._tokenizer, "bos_token", None)
+        if bos_token and text and all(t.startswith(bos_token) for t in text):
+            kwargs.setdefault("add_special_tokens", False)
+
         if images is None or len(images) == 0:
             result = self._worker_processor(
                 text=text,
