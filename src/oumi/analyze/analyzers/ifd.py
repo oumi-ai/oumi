@@ -122,12 +122,25 @@ class IfdAnalyzer(ConversationAnalyzer[IfdMetrics]):
         self, model: Any, tokenizer: Any, batch_size: int = 8, max_length: int = 1024
     ):
         """Initialize the analyzer."""
+        if batch_size <= 0:
+            raise ValueError("batch_size must be positive.")
+        if max_length < 2:
+            raise ValueError("max_length must be at least 2.")
+        start_token_id = (
+            tokenizer.bos_token_id
+            if tokenizer.bos_token_id is not None
+            else tokenizer.eos_token_id
+        )
+        if start_token_id is None:
+            raise ValueError(
+                "Tokenizer must define either bos_token_id or eos_token_id."
+            )
         self.model = model.eval()
         self.tokenizer = tokenizer
         self.batch_size = batch_size
         self.max_length = max_length
         # Without it, the first token of a response couldn't be scored.
-        self._start_ids = [tokenizer.bos_token_id or tokenizer.eos_token_id]
+        self._start_ids = [start_token_id]
 
     def _split(self, conversation: Conversation) -> tuple[list[int], list[int]] | None:
         """Returns the token ids of the prompt and of the last assistant message."""
@@ -145,7 +158,9 @@ class IfdAnalyzer(ConversationAnalyzer[IfdMetrics]):
         response_ids = response_ids[: self.max_length // 2]
         if not prompt.strip() or not response_ids:
             return None
-        return prompt_ids[-(self.max_length - len(response_ids) - 1) :], response_ids
+        prompt_budget = self.max_length - len(response_ids) - 1
+        truncated_prompt = prompt_ids[-prompt_budget:] if prompt_budget > 0 else []
+        return truncated_prompt, response_ids
 
     def _mean_losses(self, sequences: list[tuple[list[int], list[int]]]) -> list[float]:
         """Returns the mean loss of the targets of every (prefix, targets) pair."""

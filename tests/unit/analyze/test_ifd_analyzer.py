@@ -133,3 +133,86 @@ def test_importing_does_not_load_torch():
     # torch is slow to import, and only needed once the analyzer is used.
     code = "import sys, oumi.analyze; assert 'torch' not in sys.modules"
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0
+
+
+def test_uses_bos_token_id_zero(analyzer):
+    class _ZeroBosTokenizer:
+        bos_token_id = 0
+        eos_token_id = 2
+
+        def encode(self, text: str, add_special_tokens: bool = False) -> list[int]:
+            return [3, 4] if "Hi" in text else [5]
+
+    torch.manual_seed(0)
+    config = LlamaConfig(
+        vocab_size=16,
+        hidden_size=16,
+        intermediate_size=16,
+        num_hidden_layers=1,
+        num_attention_heads=2,
+    )
+    zero_bos_analyzer = IfdAnalyzer(
+        LlamaForCausalLM(config), _ZeroBosTokenizer(), max_length=16
+    )
+
+    assert zero_bos_analyzer._start_ids == [0]
+    result = zero_bos_analyzer.analyze(_conversation("Hi", "ok"))
+    assert result.ifd_score is not None
+    assert result.response_perplexity is not None
+
+
+def test_raises_when_bos_and_eos_missing(analyzer):
+    class _NoSpecialTokenTokenizer:
+        bos_token_id = None
+        eos_token_id = None
+
+    with pytest.raises(ValueError, match="bos_token_id or eos_token_id"):
+        IfdAnalyzer(analyzer.model, _NoSpecialTokenTokenizer())
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"batch_size": 0},
+        {"batch_size": -2},
+        {"max_length": 0},
+        {"max_length": 1},
+    ],
+)
+def test_raises_for_invalid_init_args(analyzer, kwargs):
+    with pytest.raises(ValueError):
+        IfdAnalyzer(analyzer.model, analyzer.tokenizer, **kwargs)
+
+
+def test_truncates_prompt_to_empty_at_min_max_length(analyzer):
+    class _FixedLenTokenizer:
+        bos_token_id = 1
+        eos_token_id = 2
+
+        def encode(self, text: str, add_special_tokens: bool = False) -> list[int]:
+            # Prompt has 20 tokens; response has 1 token.
+            if "ok" in text:
+                return [5]
+            return list(range(3, 23))
+
+    torch.manual_seed(0)
+    config = LlamaConfig(
+        vocab_size=32,
+        hidden_size=16,
+        intermediate_size=16,
+        num_hidden_layers=1,
+        num_attention_heads=2,
+    )
+    min_len_analyzer = IfdAnalyzer(
+        LlamaForCausalLM(config), _FixedLenTokenizer(), max_length=2
+    )
+
+    conversation = _conversation("long prompt", "ok")
+    split = min_len_analyzer._split(conversation)
+
+    assert split == ([], [5])
+    result = min_len_analyzer.analyze(conversation)
+    assert result.ifd_score is not None
+    assert math.isfinite(result.ifd_score)
+    assert result.response_perplexity is not None
+    assert math.isfinite(result.response_perplexity)
