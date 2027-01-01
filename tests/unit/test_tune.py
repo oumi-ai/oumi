@@ -175,3 +175,68 @@ def test_tune_stops_bad_trials_early(tmp_path: Path):
     assert stopped == [False, True, False]
     results = pd.read_csv(tmp_path / "trials_results.csv")
     assert results["state"].tolist() == ["COMPLETE", "PRUNED", "COMPLETE"]
+
+
+@pytest.mark.parametrize("empty_eval_results", [{}, None])
+def test_tune_raises_value_error_when_eval_results_empty(
+    empty_eval_results: dict[str, float] | None, tmp_path: Path
+):
+    with (
+        patch("oumi.tune.train", return_value=empty_eval_results),
+        patch("oumi.tune.build_tuner") as mock_build_tuner,
+    ):
+        with pytest.raises(
+            ValueError, match="Eval results must be a non-empty dictionary of metrics"
+        ):
+            tune(
+                TuningConfig(
+                    model=ModelParams(model_name="base-model"),
+                    tuning=TuningParams(
+                        n_trials=1,
+                        output_dir=str(tmp_path),
+                    ),
+                )
+            )
+            objective = mock_build_tuner.return_value.optimize.call_args.args[0]
+            objective({}, {}, 0)
+
+
+def test_tune_raises_value_error_on_custom_eval_result_count_mismatch(tmp_path: Path):
+    metric_name = "test_tune_mismatch_metric"
+
+    @register_evaluation_function(metric_name)
+    def _metric():
+        return {}
+
+    try:
+        with (
+            patch("oumi.tune.train", return_value={"eval_loss": 1.0}),
+            patch("oumi.evaluate.evaluate", return_value=[]),
+            patch("oumi.tune.build_tuner") as mock_build_tuner,
+        ):
+            with pytest.raises(
+                ValueError, match="Expected 1 custom evaluation results, got 0"
+            ):
+                tune(
+                    TuningConfig(
+                        model=ModelParams(model_name="base-model"),
+                        tuning=TuningParams(
+                            n_trials=1,
+                            output_dir=str(tmp_path),
+                            evaluation_metrics=["eval_loss"],
+                            evaluation_direction=["minimize"],
+                            custom_eval_metrics=[metric_name],
+                        ),
+                    )
+                )
+                objective = mock_build_tuner.return_value.optimize.call_args.args[0]
+                objective({}, {}, 0)
+    finally:
+        REGISTRY._registry.pop(
+            next(
+                k
+                for k in REGISTRY._registry
+                if k.name == metric_name
+                and k.registry_type == RegistryType.EVALUATION_FUNCTION
+            )
+        )
