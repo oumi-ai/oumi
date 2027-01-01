@@ -262,8 +262,8 @@ class VisionLanguageDpoDataset(BaseDpoDataset):
             "input_ids"
         ]
         rejected_input_ids = cast(list[int], rejected_input_ids)
-        chosen_input_ids = chosen_input_ids + [self._tokenizer.eos_token_id]
-        rejected_input_ids = rejected_input_ids + [self._tokenizer.eos_token_id]
+        chosen_input_ids = self._append_eos_token(chosen_input_ids)
+        rejected_input_ids = self._append_eos_token(rejected_input_ids)
 
         # TRL v0.29+ uses shorter column names (prompt_ids, chosen_ids, rejected_ids)
         # Earlier versions use prompt_input_ids, chosen_input_ids, rejected_input_ids
