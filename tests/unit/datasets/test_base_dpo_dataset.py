@@ -213,3 +213,40 @@ class TestBaseDpoDatasetPromptSplit:
         dataset = ConcreteDpoDataset(data=sample_dpo_data, tokenizer=mock_tokenizer)
         with pytest.raises(ValueError, match="Can't separate the responses"):
             dataset[0]
+
+    def test_does_not_duplicate_trailing_eos_token(
+        self, mock_tokenizer, sample_dpo_data
+    ):
+        mock_tokenizer.apply_chat_template = _plain_template
+
+        def tokenize(text, add_special_tokens):
+            return {"input_ids": [10, 11, mock_tokenizer.eos_token_id]}
+
+        mock_tokenizer.side_effect = tokenize
+        with patch(
+            "oumi.core.datasets.base_dpo_dataset.is_trl_v0_29_or_later",
+            return_value=True,
+        ):
+            dataset = ConcreteDpoDataset(data=sample_dpo_data, tokenizer=mock_tokenizer)
+            result = dataset[0]
+
+        assert result["chosen_ids"] == [10, 11, mock_tokenizer.eos_token_id]
+        assert result["rejected_ids"] == [10, 11, mock_tokenizer.eos_token_id]
+
+    def test_skips_eos_when_eos_token_id_is_none(self, mock_tokenizer, sample_dpo_data):
+        mock_tokenizer.eos_token_id = None
+        mock_tokenizer.apply_chat_template = _plain_template
+
+        def tokenize(text, add_special_tokens):
+            return {"input_ids": [10, 11]}
+
+        mock_tokenizer.side_effect = tokenize
+        with patch(
+            "oumi.core.datasets.base_dpo_dataset.is_trl_v0_29_or_later",
+            return_value=True,
+        ):
+            dataset = ConcreteDpoDataset(data=sample_dpo_data, tokenizer=mock_tokenizer)
+            result = dataset[0]
+
+        assert result["chosen_ids"] == [10, 11]
+        assert result["rejected_ids"] == [10, 11]

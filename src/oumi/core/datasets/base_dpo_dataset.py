@@ -122,6 +122,18 @@ class BaseDpoDataset(BaseMapDataset):
         chosen, rejected = (text[len(prompt) :] for text in full_texts)
         return prompt, chosen, rejected
 
+    def _append_eos_token(self, token_ids: list[int]) -> list[int]:
+        """Append the EOS token ID if configured and not already trailing."""
+        if self._tokenizer is None:
+            raise ValueError("Tokenizer is required to process a sample.")
+
+        eos_token_id = cast(int | None, self._tokenizer.eos_token_id)
+        if eos_token_id is not None and (
+            not token_ids or token_ids[-1] != eos_token_id
+        ):
+            return [*token_ids, eos_token_id]
+        return token_ids
+
     def _process_sample(
         self,
         features,
@@ -158,8 +170,8 @@ class BaseDpoDataset(BaseMapDataset):
             "input_ids"
         ]
         rejected_input_ids = cast(list[int], rejected_input_ids)
-        chosen_input_ids = chosen_input_ids + [self._tokenizer.eos_token_id]
-        rejected_input_ids = rejected_input_ids + [self._tokenizer.eos_token_id]
+        chosen_input_ids = self._append_eos_token(chosen_input_ids)
+        rejected_input_ids = self._append_eos_token(rejected_input_ids)
 
         # TRL v0.29+ uses shorter column names (prompt_ids, chosen_ids, rejected_ids)
         # Earlier versions use prompt_input_ids, chosen_input_ids, rejected_input_ids

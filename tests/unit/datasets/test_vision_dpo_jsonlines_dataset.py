@@ -299,3 +299,78 @@ class TestVisionDpoDatasetColumnNames:
             assert "prompt_input_ids" not in result
             assert "chosen_input_ids" not in result
             assert "rejected_input_ids" not in result
+
+    def test_does_not_duplicate_trailing_eos_token(
+        self,
+        sample_vision_dpo_data,
+        mock_tokenizer_with_call,
+        mock_processor_with_call,
+    ):
+        mock_tokenizer_with_call.side_effect = lambda text, add_special_tokens=False: {
+            "input_ids": [10, 11, mock_tokenizer_with_call.eos_token_id]
+        }
+        with (
+            patch(
+                "oumi.core.datasets.vision_language_dpo_dataset.is_trl_v0_29_or_later",
+                return_value=True,
+            ),
+            patch(
+                "oumi.core.datasets.vision_language_dpo_dataset."
+                "VisionLanguageDpoDataset._load_image"
+            ) as mock_load_image,
+            patch(
+                "oumi.core.datasets.vision_language_dpo_dataset."
+                "VisionLanguageDpoDataset._resize_image"
+            ) as mock_resize_image,
+        ):
+            mock_image = Mock()
+            mock_load_image.return_value = mock_image
+            mock_resize_image.return_value = mock_image
+
+            dataset = VisionDpoJsonlinesDataset(
+                data=sample_vision_dpo_data,
+                tokenizer=mock_tokenizer_with_call,
+                processor=mock_processor_with_call,
+            )
+            result = dataset[0]
+
+        assert result["chosen_ids"] == [10, 11, mock_tokenizer_with_call.eos_token_id]
+        assert result["rejected_ids"] == [10, 11, mock_tokenizer_with_call.eos_token_id]
+
+    def test_skips_eos_when_eos_token_id_is_none(
+        self,
+        sample_vision_dpo_data,
+        mock_tokenizer_with_call,
+        mock_processor_with_call,
+    ):
+        mock_tokenizer_with_call.eos_token_id = None
+        mock_tokenizer_with_call.side_effect = lambda text, add_special_tokens=False: {
+            "input_ids": [10, 11]
+        }
+        with (
+            patch(
+                "oumi.core.datasets.vision_language_dpo_dataset.is_trl_v0_29_or_later",
+                return_value=True,
+            ),
+            patch(
+                "oumi.core.datasets.vision_language_dpo_dataset."
+                "VisionLanguageDpoDataset._load_image"
+            ) as mock_load_image,
+            patch(
+                "oumi.core.datasets.vision_language_dpo_dataset."
+                "VisionLanguageDpoDataset._resize_image"
+            ) as mock_resize_image,
+        ):
+            mock_image = Mock()
+            mock_load_image.return_value = mock_image
+            mock_resize_image.return_value = mock_image
+
+            dataset = VisionDpoJsonlinesDataset(
+                data=sample_vision_dpo_data,
+                tokenizer=mock_tokenizer_with_call,
+                processor=mock_processor_with_call,
+            )
+            result = dataset[0]
+
+        assert result["chosen_ids"] == [10, 11]
+        assert result["rejected_ids"] == [10, 11]
