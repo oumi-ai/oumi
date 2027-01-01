@@ -204,6 +204,20 @@ class VisionLanguageSftCollator:
                 instruction_template=instruction_template,
             )
         )
+        pad_token_id = getattr(tokenizer, "pad_token_id", None)
+        self._pad_token_id: int = (
+            int(pad_token_id)
+            if isinstance(pad_token_id, int)
+            else int(self._conversation_feature_generator._special_tokens.pad_token_id)
+        )
+        self._padding_side: str = str(
+            getattr(tokenizer, "padding_side", None) or "right"
+        )
+        self._label_ignore_index: int | None = (
+            label_ignore_index
+            if label_ignore_index is not None
+            else self._conversation_feature_generator._special_tokens.label_ignore_index
+        )
 
     def __call__(self, batch) -> dict[str, Any]:
         """Process a batch of conversation data into model-ready features.
@@ -321,6 +335,21 @@ class VisionLanguageSftCollator:
                     f"but result {i} has {set(result.keys())}"
                 )
 
+        # Padding values and sides for sequence features (matching
+        # TextCollatorWithPadding). Non-sequence features (e.g. pixel_values)
+        # keep right-side zero padding.
+        sequence_padding_overrides: dict[str, tuple[int, str]] = {
+            "input_ids": (self._pad_token_id, self._padding_side),
+            "labels": (
+                self._label_ignore_index
+                if self._label_ignore_index is not None
+                else self._pad_token_id,
+                self._padding_side,
+            ),
+            "attention_mask": (0, self._padding_side),
+            "cross_attention_mask": (0, self._padding_side),
+        }
+
         # Collate each feature
         collated = {}
         for key in expected_keys:
@@ -330,9 +359,16 @@ class VisionLanguageSftCollator:
             # For multi-image models, we may need 2 variable dims (num_images, seq_len)
             max_var_dims = 2 if self._allow_multi_image_inputs else 1
 
+            padding_value, padding_side = sequence_padding_overrides.get(
+                key, (0, "right")
+            )
+
             # Pad and stack tensors
             collated[key] = pad_to_max_dim_and_stack(
-                values, max_variable_sized_dims=max_var_dims
+                values,
+                max_variable_sized_dims=max_var_dims,
+                padding_value=padding_value,
+                padding_side=padding_side,
             )
 
         return collated
