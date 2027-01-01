@@ -57,14 +57,18 @@ def main() -> None:
 
 
 def _get_checkpoints(checkpoint_dir: Path) -> list[Path]:
-    """Returns all checkpoints in the target directory."""
+    """Returns all checkpoints in the target directory sorted by step number."""
     # Modified from HF's transformers.trainer_utils.get_last_checkpoint().
+    if not checkpoint_dir.is_dir():
+        return []
     re_checkpoint = re.compile(r"^" + _PREFIX_CHECKPOINT_DIR + r"\-(\d+)$")
-    return [
-        path
-        for path in checkpoint_dir.iterdir()
-        if re_checkpoint.search(path.name) is not None and path.is_dir()
-    ]
+    checkpoints: list[tuple[int, Path]] = []
+    for path in checkpoint_dir.iterdir():
+        match = re_checkpoint.search(path.name)
+        if match is not None and path.is_dir():
+            checkpoints.append((int(match.group(1)), path))
+    checkpoints.sort(key=lambda item: item[0])
+    return [path for _, path in checkpoints]
 
 
 def evaluate_async(config: AsyncEvaluationConfig) -> None:
@@ -97,9 +101,9 @@ def evaluate_async(config: AsyncEvaluationConfig) -> None:
             retry_count += 1
             time.sleep(config.polling_interval)
             continue
-        # Evaluate all unseen checkpoints.
+        # Evaluate all unseen checkpoints in ascending step order.
         while len(unseen_checkpoints) > 0:
-            checkpoint = unseen_checkpoints.pop()
+            checkpoint = unseen_checkpoints.pop(0)
             seen_checkpoints.add(checkpoint)
             output_eval_dir = base_output_dir / checkpoint.name
             mutable_evaluation_config = deepcopy(config.evaluation)
