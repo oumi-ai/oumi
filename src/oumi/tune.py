@@ -245,18 +245,26 @@ def tune(
 
             device_cleanup()
             task_results = evaluate(eval_config)
+            if len(task_results) != len(task_names):
+                raise ValueError(
+                    f"Expected {len(task_names)} custom evaluation results, "
+                    f"got {len(task_results)}."
+                )
             # Unpack result metrics
             custom_results = {
                 task_name: _get_custom_metric(task_name, task_result)
-                for task_name, task_result in zip(task_names, task_results)
+                for task_name, task_result in zip(task_names, task_results, strict=True)
             }
 
-        if not eval_results:
+        if not isinstance(eval_results, dict) or not eval_results:
             logger.error(
-                "Eval results needs to be an dictionary of metrics, "
-                "for tune to work correctly"
+                "Eval results must be a non-empty dictionary of metrics "
+                "for tune to work correctly."
             )
-            raise
+            raise ValueError(
+                "Eval results must be a non-empty dictionary of metrics "
+                "for tune to work correctly."
+            )
 
         logger.info(
             f"Trial {trial_number} finished. Evaluation results: {eval_results}"
