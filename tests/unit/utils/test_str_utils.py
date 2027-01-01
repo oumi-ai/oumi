@@ -373,3 +373,48 @@ def test_extract_json_leading_bracketed_token_is_the_value():
     text = 'According to [1], the JSON is {"a": [1, 2]}'
     assert extract_json(text, expected_type=None) == [1]
     assert extract_json(text, expected_type=dict) == {"a": [1, 2]}
+
+
+def test_extract_json_skips_preceding_non_json_code_fence():
+    text = (
+        "Example code:\n"
+        "```python\n"
+        "items = [1, 2]\n"
+        "```\n"
+        "Final answer:\n"
+        "```json\n"
+        "[3, 4]\n"
+        "```"
+    )
+    assert extract_json(text, expected_type=list) == [3, 4]
+    assert extract_json(text, expected_type=None) == [3, 4]
+
+
+def test_extract_json_checks_later_fences_on_type_mismatch():
+    text = (
+        "Draft object:\n"
+        "```json\n"
+        '{"draft": true}\n'
+        "```\n"
+        "Final list:\n"
+        "```json\n"
+        "[1, 2]\n"
+        "```"
+    )
+    assert extract_json(text, expected_type=list) == [1, 2]
+    assert extract_json(text, expected_type=dict) == {"draft": True}
+
+
+def test_extract_json_fenced_case_insensitive_tag_ignores_trailing_braces():
+    text = '```JSON\n{"a": 1}\n```\nNote: stray closing }'
+    assert extract_json(text, expected_type=dict) == {"a": 1}
+
+
+def test_extract_json_typed_ignores_leading_unrelated_braces_before_list():
+    text = "Use {placeholder} and return [1, 2] (see [3])"
+    assert extract_json(text, expected_type=list) == [1, 2]
+
+
+def test_extract_json_fenced_wrong_type_does_not_unwrap_nested_structure():
+    text = '```json\n{"a": [1, 2]}\n```'
+    assert extract_json(text, expected_type=list) is None
