@@ -331,6 +331,62 @@ def test_plan_with_valid_combination_sampling(planner, mock_permutable_attribute
     )
 
 
+def test_plan_combination_sampling_float_sum_near_one(planner):
+    """Test combination sampling rates whose float sum slightly exceeds 1.0."""
+    attr1 = SampledAttribute(
+        id="attr1",
+        name="Attr 1",
+        description="Attr 1",
+        possible_values=[
+            SampledAttributeValue(id="v1", name="V1", description="V1"),
+            SampledAttributeValue(id="v4", name="V4", description="V4"),
+        ],
+    )
+    attr2 = SampledAttribute(
+        id="attr2",
+        name="Attr 2",
+        description="Attr 2",
+        possible_values=[
+            SampledAttributeValue(id="v2", name="V2", description="V2"),
+            SampledAttributeValue(id="v3", name="V3", description="V3"),
+        ],
+    )
+    # 0.29 + 0.27 + 0.33 + 0.11 == 1.0000000000000002 in IEEE 754 float arithmetic.
+    params = GeneralSynthesisParams(
+        sampled_attributes=[attr1, attr2],
+        combination_sampling=[
+            AttributeCombination(
+                combination={"attr1": "v1", "attr2": "v2"}, sample_rate=0.29
+            ),
+            AttributeCombination(
+                combination={"attr1": "v1", "attr2": "v3"}, sample_rate=0.27
+            ),
+            AttributeCombination(
+                combination={"attr1": "v4", "attr2": "v2"}, sample_rate=0.33
+            ),
+            AttributeCombination(
+                combination={"attr1": "v4", "attr2": "v3"}, sample_rate=0.11
+            ),
+        ],
+    )
+
+    result = planner.plan(params, sample_count=20)
+    assert len(result) == 20
+    for sample in result:
+        assert (sample["attr1"], sample["attr2"]) in {
+            ("v1", "v2"),
+            ("v1", "v3"),
+            ("v4", "v2"),
+            ("v4", "v3"),
+        }
+
+    # Also verify _plan_permutable_attributes directly accepts float sums near 1.0.
+    direct = planner._plan_permutable_attributes(
+        [attr1, attr2], params.combination_sampling, sample_count=5
+    )
+    assert len(direct) == 5
+
+
 def test_plan_with_multiple_combinations(planner, mock_permutable_attributes):
     """Test that multiple combinations are sampled correctly."""
     combinations = [

@@ -93,15 +93,14 @@ class DatasetSource:
         if not self.path:
             raise OumiConfigError("DatasetSource.path cannot be empty.")
 
-        file_path = Path(self.path)
         prefix = self.path.split(":")[0]
-        if prefix == "hf" or prefix == "oumi":
-            return
-        if file_path.suffix.lower() not in _SUPPORTED_DATASET_FILE_TYPES:
-            raise OumiConfigError(
-                f"Unsupported dataset file type: {self.path}\n"
-                f"Supported file types: {_SUPPORTED_DATASET_FILE_TYPES}"
-            )
+        if prefix not in ("hf", "oumi"):
+            file_path = Path(self.path)
+            if file_path.suffix.lower() not in _SUPPORTED_DATASET_FILE_TYPES:
+                raise OumiConfigError(
+                    f"Unsupported dataset file type: {self.path}\n"
+                    f"Supported file types: {_SUPPORTED_DATASET_FILE_TYPES}"
+                )
 
         # Validate dynamic sampling configuration
         if self.num_shots is not None and self.num_shots > 1:
@@ -897,9 +896,13 @@ class GeneralSynthesisParams(BaseParams):
             return
 
         for example_source in self.input_examples:
-            example_keys = example_source.examples[0].keys()
-            for new_key in example_keys:
-                self._check_attribute_ids(all_attribute_ids, new_key)
+            if example_source.num_shots is not None and example_source.num_shots > 1:
+                if example_source.id is not None:
+                    self._check_attribute_ids(all_attribute_ids, example_source.id)
+            else:
+                example_keys = example_source.examples[0].keys()
+                for new_key in example_keys:
+                    self._check_attribute_ids(all_attribute_ids, new_key)
 
     def _check_sampled_attribute_ids(self, all_attribute_ids: set[str]) -> None:
         """Check attribute IDs from sampled attributes for uniqueness."""
@@ -953,10 +956,11 @@ class GeneralSynthesisParams(BaseParams):
         sample_rates = [
             combination.sample_rate for combination in self.combination_sampling
         ]
-        if sum(sample_rates) > 1.0:
+        total_sample_rate = sum(sample_rates)
+        if total_sample_rate > 1.0 and not math.isclose(total_sample_rate, 1.0):
             raise OumiConfigError(
                 "Combination sampling rates must sum to 1.0 or less, "
-                f"but the current total is {sum(sample_rates):.2f}. "
+                f"but the current total is {total_sample_rate:.2f}. "
                 "Please reduce the sample rates."
             )
 

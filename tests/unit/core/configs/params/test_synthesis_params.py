@@ -70,6 +70,20 @@ def test_dataset_source_invalid():
     with pytest.raises(OumiConfigError, match="Unsupported dataset file type:"):
         DatasetSource(path="data.txt")
 
+    with pytest.raises(
+        OumiConfigError, match="DatasetSource.id must be set when num_shots > 1"
+    ):
+        DatasetSource(path="hf:repo/dataset", num_shots=3)
+
+    with pytest.raises(
+        OumiConfigError, match="DatasetSource.id must be set when num_shots > 1"
+    ):
+        DatasetSource(path="oumi:dataset_id", num_shots=3)
+
+    ds = DatasetSource(path="hf:repo/dataset", id="my_hf_ds", num_shots=3)
+    assert ds.id == "my_hf_ds"
+    assert ds.num_shots == 3
+
 
 def test_document_segmentation_params_valid():
     # Test default values
@@ -831,3 +845,84 @@ def test_general_synthesis_params_invalid():
                 ),
             ]
         )
+
+
+def test_general_synthesis_params_dynamic_example_source_id_collision():
+    sampled_attr = SampledAttribute(
+        id="topic",
+        name="Topic",
+        description="Topic description",
+        possible_values=[
+            SampledAttributeValue(
+                id="science", name="Science", description="Science topics"
+            )
+        ],
+    )
+
+    with pytest.raises(
+        OumiConfigError, match="Attribute ID 'topic' is used more than once"
+    ):
+        GeneralSynthesisParams(
+            input_examples=[
+                ExampleSource(
+                    id="topic",
+                    num_shots=2,
+                    examples=[{"question": "What is gravity?"}],
+                )
+            ],
+            sampled_attributes=[sampled_attr],
+        )
+
+    with pytest.raises(
+        OumiConfigError, match="Attribute ID 'examples' is used more than once"
+    ):
+        GeneralSynthesisParams(
+            input_examples=[
+                ExampleSource(
+                    id="examples",
+                    num_shots=2,
+                    examples=[{"question": "Q1"}],
+                ),
+                ExampleSource(
+                    id="examples",
+                    num_shots=2,
+                    examples=[{"prompt": "P1"}],
+                ),
+            ]
+        )
+
+    # Dynamic example source injects under its id, not its inner dict keys.
+    params = GeneralSynthesisParams(
+        input_examples=[
+            ExampleSource(
+                id="few_shot_examples",
+                num_shots=2,
+                examples=[{"topic": "What is gravity?"}],
+            )
+        ],
+        sampled_attributes=[sampled_attr],
+    )
+    assert params.input_examples is not None
+    assert params.sampled_attributes is not None
+
+
+def test_general_synthesis_params_combination_sampling_float_precision():
+    # 0.29 + 0.27 + 0.33 + 0.11 == 1.0000000000000002 in IEEE 754 float arithmetic.
+    params = GeneralSynthesisParams(
+        combination_sampling=[
+            AttributeCombination(
+                combination={"attr1": "v1", "attr2": "v2"}, sample_rate=0.29
+            ),
+            AttributeCombination(
+                combination={"attr1": "v1", "attr2": "v3"}, sample_rate=0.27
+            ),
+            AttributeCombination(
+                combination={"attr1": "v4", "attr2": "v2"}, sample_rate=0.33
+            ),
+            AttributeCombination(
+                combination={"attr1": "v4", "attr2": "v3"}, sample_rate=0.11
+            ),
+        ]
+    )
+    assert params.combination_sampling is not None
+    assert len(params.combination_sampling) == 4
