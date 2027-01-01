@@ -98,7 +98,7 @@ def combined_reward(
     """Call every named reward function and return their weighted sum.
 
     Matches TRL's combination rule: ``sum(weight_i * score_i)`` with missing
-    weights defaulting to 1 and a NaN score contributing nothing. Each
+    weights defaulting to 1 and non-finite scores contributing nothing. Each
     function may return a number or a dict carrying a numeric ``score``.
 
     Returns:
@@ -107,8 +107,23 @@ def combined_reward(
         function returned is carried through as ``<function name>/<key>``.
     """
     names = [str(name) for name in _to_plain(reward_function_names)]
-    weights = _to_plain(reward_weights)
-    weights = [1.0] * len(names) if weights is None else [float(w) for w in weights]
+    raw_weights = _to_plain(reward_weights)
+    if raw_weights is None:
+        weights = [1.0] * len(names)
+    else:
+        weights = []
+        for raw_weight in raw_weights:
+            if isinstance(raw_weight, bool) or not isinstance(raw_weight, (int, float)):
+                raise TypeError(
+                    "reward_weights entries must be numbers; "
+                    f"got {type(raw_weight).__name__}."
+                )
+            weight = float(raw_weight)
+            if not math.isfinite(weight):
+                raise ValueError(
+                    f"reward_weights entries must be finite; got {weight}."
+                )
+            weights.append(weight)
     if len(weights) != len(names):
         raise ValueError(
             f"Number of reward_weights ({len(weights)}) must match the number "
@@ -126,8 +141,7 @@ def combined_reward(
             solution_str=solution_str,
             ground_truth=ground_truth,
             extra_info=extra_info,
-            **kwargs,
-            **function_kwargs,
+            **{**kwargs, **function_kwargs},
         )
         score = _score_from_output(name, output)
         scores[name] = score
@@ -137,6 +151,6 @@ def combined_reward(
                 for key, value in output.items()
                 if key != VERL_REWARD_SCORE_KEY
             )
-        if not math.isnan(score):
+        if math.isfinite(score):
             total += weight * score
     return {VERL_REWARD_SCORE_KEY: total, **scores}
