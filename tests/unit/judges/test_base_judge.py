@@ -1241,6 +1241,67 @@ class TestBaseJudge:
         assert judge.total_output_tokens == 50
         assert judge.total_cached_tokens == 15
 
+    def test_judge_batch_result_partial_does_not_mutate_batch_result(
+        self, sample_output_fields
+    ):
+        """Test parse failures do not mutate the BatchResult returned by the engine."""
+        mock_engine = MagicMock()
+        batch_result = BatchResult(
+            successful=[
+                (
+                    1,
+                    Conversation(
+                        messages=[
+                            Message(content="Test prompt", role=Role.USER),
+                            Message(
+                                content='{"judgment": true}',
+                                role=Role.ASSISTANT,
+                            ),
+                        ]
+                    ),
+                ),
+                (
+                    2,
+                    Conversation(
+                        messages=[
+                            Message(content="Test prompt", role=Role.USER),
+                        ]
+                    ),
+                ),
+            ],
+            failed_indices=[0],
+            error_messages={0: "Inference error"},
+        )
+        mock_engine.get_batch_results_partial.return_value = batch_result
+
+        judge = BaseJudge(
+            prompt_template="Is this helpful? Question: {question}, Answer: {answer}",
+            prompt_template_placeholders={"question", "answer"},
+            system_instruction=None,
+            example_field_values=[],
+            response_format=JudgeResponseFormat.JSON,
+            output_fields=sample_output_fields,
+            inference_engine=mock_engine,
+        )
+
+        input_convs = [
+            Conversation(messages=[Message(content="p0", role=Role.USER)]),
+            Conversation(messages=[Message(content="p1", role=Role.USER)]),
+            Conversation(messages=[Message(content="p2", role=Role.USER)]),
+        ]
+
+        with patch(
+            "oumi.judges.base_judge.isinstance", side_effect=lambda obj, cls: True
+        ):
+            result_1 = judge.judge_batch_result_partial("batch_123", input_convs)
+            result_2 = judge.judge_batch_result_partial("batch_123", input_convs)
+
+        assert batch_result.failed_indices == [0]
+        assert batch_result.error_messages == {0: "Inference error"}
+        assert result_1.failed_indices == [0, 2]
+        assert set(result_1.error_messages.keys()) == {0, 2}
+        assert result_2.failed_indices == [0, 2]
+
     def test_cached_token_usage_accumulated(
         self, base_judge, mock_inference_engine, sample_output_fields
     ):

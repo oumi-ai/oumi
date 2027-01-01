@@ -721,8 +721,8 @@ class BaseJudge:
         )
 
         successful_outputs: list[tuple[int, JudgeOutput]] = []
-        failed_indices = batch_result.failed_indices
-        error_messages = batch_result.error_messages
+        failed_indices = list(batch_result.failed_indices)
+        error_messages = dict(batch_result.error_messages)
         inference_failures = len(failed_indices)
         parse_failures = 0
 
