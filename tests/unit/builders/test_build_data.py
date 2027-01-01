@@ -1,11 +1,14 @@
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 import datasets
 import pytest
 from typing_extensions import override
 
+from oumi.builders import data as data_builder
 from oumi.builders.data import (
+    _sample_dataset,
     build_dataset,
     build_dataset_mixture,
 )
@@ -285,3 +288,103 @@ def test_build_dataset_mixture(
 
     # Check that we have items from both datasets
     assert len(items) == 4
+
+
+def test_build_dataset_mixture_uses_fallback_seed(
+    sample_conversations_jsonl, gpt2_tokenizer
+):
+    """Test that build_dataset_mixture falls back to seed when split seed is None."""
+    data_params = DataParams(
+        train=DatasetSplitParams(
+            datasets=[
+                DatasetParams(
+                    dataset_name="text_sft_jsonl",
+                    dataset_path=str(sample_conversations_jsonl),
+                    mixture_proportion=0.5,
+                ),
+                DatasetParams(
+                    dataset_name="text_sft",
+                    dataset_path=str(sample_conversations_jsonl),
+                    mixture_proportion=0.5,
+                ),
+            ],
+            mixture_strategy="all_exhausted",
+            seed=None,
+            stream=True,
+        )
+    )
+
+    with patch(
+        "oumi.builders.data._mix_datasets",
+        wraps=data_builder._mix_datasets,
+    ) as mock_mix:
+        build_dataset_mixture(
+            data_params=data_params,
+            tokenizer=gpt2_tokenizer,
+            dataset_split=DatasetSplit.TRAIN,
+            seed=123,
+        )
+        assert mock_mix.call_args.args[3] == 123
+
+    # An explicit split seed (including 0) takes precedence over fallback seed.
+    data_params.train.seed = 0
+    with patch(
+        "oumi.builders.data._mix_datasets",
+        wraps=data_builder._mix_datasets,
+    ) as mock_mix:
+        build_dataset_mixture(
+            data_params=data_params,
+            tokenizer=gpt2_tokenizer,
+            dataset_split=DatasetSplit.TRAIN,
+            seed=123,
+        )
+        assert mock_mix.call_args.args[3] == 0
+
+
+@pytest.mark.parametrize("sample_count", [None, 5])
+def test_sample_dataset_forwards_shuffle_buffer_size_for_iterable(sample_count):
+    """Test that shuffle_buffer_size is forwarded when shuffling IterableDataset."""
+    raw_dataset = SmallIterableDataset().to_hf(return_iterable=True)
+    params = DatasetParams(
+        dataset_name="small_iterable_dataset_for_build_data_testing",
+        sample_count=sample_count,
+        shuffle=True,
+        seed=42,
+        shuffle_buffer_size=16,
+    )
+
+    with patch.object(
+        datasets.IterableDataset,
+        "shuffle",
+        autospec=True,
+        side_effect=datasets.IterableDataset.shuffle,
+    ) as mock_shuffle:
+        sampled = _sample_dataset(raw_dataset, params, stream=True)
+        items = list(sampled)
+
+    mock_shuffle.assert_called_once_with(raw_dataset, seed=42, buffer_size=16)
+    expected_len = 9 if sample_count is None else sample_count
+    assert len(items) == expected_len
+
+
+def test_sample_dataset_map_does_not_pass_shuffle_buffer_size():
+    """Test that map-style Dataset.shuffle is called without buffer_size."""
+    raw_dataset = SmallMapDataset().to_hf(return_iterable=False)
+    params = DatasetParams(
+        dataset_name="small_map_dataset_for_build_data_testing",
+        sample_count=None,
+        shuffle=True,
+        seed=42,
+        shuffle_buffer_size=16,
+    )
+
+    with patch.object(
+        datasets.Dataset,
+        "shuffle",
+        autospec=True,
+        side_effect=datasets.Dataset.shuffle,
+    ) as mock_shuffle:
+        sampled = _sample_dataset(raw_dataset, params, stream=False)
+
+    mock_shuffle.assert_called_once_with(raw_dataset, seed=42)
+    assert len(list(sampled)) == 11

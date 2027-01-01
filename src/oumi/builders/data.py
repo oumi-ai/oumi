@@ -93,12 +93,16 @@ def build_dataset_mixture(
         dataset.mixture_proportion for dataset in dataset_split_params.datasets
     ]
 
+    mixture_seed = (
+        dataset_split_params.seed if dataset_split_params.seed is not None else seed
+    )
+
     # Interleave datasets using mixture_strategy.
     dataset = _mix_datasets(
         datasets,
         mixture_proportions,
         dataset_split_params.mixture_strategy,
-        dataset_split_params.seed,
+        mixture_seed,
     )
     if dataset_split_params.pack and not is_packed:
         # Fetch max sequence length. If not specified, defaults to 1024.
@@ -172,6 +176,27 @@ def _mix_datasets(
         )
 
 
+def _shuffle_dataset(
+    dataset: datasets.DatasetDict
+    | datasets.Dataset
+    | datasets.IterableDatasetDict
+    | datasets.IterableDataset,
+    dataset_params: DatasetParams,
+) -> (
+    datasets.DatasetDict
+    | datasets.Dataset
+    | datasets.IterableDatasetDict
+    | datasets.IterableDataset
+):
+    """Shuffles a dataset, forwarding shuffle_buffer_size for iterable datasets."""
+    if isinstance(dataset, datasets.IterableDataset):
+        return dataset.shuffle(
+            seed=dataset_params.seed,
+            buffer_size=dataset_params.shuffle_buffer_size,
+        )
+    return dataset.shuffle(seed=dataset_params.seed)
+
+
 def _sample_dataset(
     dataset: datasets.DatasetDict
     | datasets.Dataset
@@ -184,13 +209,15 @@ def _sample_dataset(
     if dataset_params.sample_count is None:
         # No sampling.
         if dataset_params.shuffle:
-            dataset = dataset.shuffle(dataset_params.seed)
+            dataset = _shuffle_dataset(dataset, dataset_params)
         dataset = cast(DatasetType, dataset)
         return dataset
     if stream:
         dataset = cast(datasets.IterableDataset, dataset)
         if dataset_params.shuffle:
-            dataset = dataset.shuffle(dataset_params.seed)
+            dataset = cast(
+                datasets.IterableDataset, _shuffle_dataset(dataset, dataset_params)
+            )
         generator = _build_iterable_dataset_sampler(
             dataset, dataset_params.sample_count
         )
