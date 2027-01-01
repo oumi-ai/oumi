@@ -36,6 +36,11 @@ def _nan_reward(data_source, solution_str, ground_truth, extra_info):
     return math.nan
 
 
+@register("test_combined_inf", RegistryType.REWARD_FUNCTION)
+def _inf_reward(data_source, solution_str, ground_truth, extra_info):
+    return math.inf
+
+
 @register("test_combined_recording", RegistryType.REWARD_FUNCTION)
 def _recording_reward(data_source, solution_str, ground_truth, extra_info, **kwargs):
     _recording_reward.calls.append(  # type: ignore[attr-defined]
@@ -185,6 +190,59 @@ def test_combined_reward_rejects_unusable_results(returned, match):
 
     with pytest.raises((ValueError, TypeError), match=match):
         _call(reward_function_names=[f"test_combined_bad_{type(returned).__name__}"])
+
+
+def test_combined_reward_allows_per_function_kwargs_to_override_shared_kwargs():
+    _recording_reward.calls.clear()  # type: ignore[attr-defined]
+
+    output = _call(
+        reward_function_names=["test_combined_recording"],
+        reward_function_kwargs={"test_combined_recording": {"method": "strict"}},
+        method="default",
+        shared_flag=True,
+    )
+
+    assert output[VERL_REWARD_SCORE_KEY] == 0.0
+    assert _recording_reward.calls == [  # type: ignore[attr-defined]
+        {
+            "data_source": "ds",
+            "solution_str": "abcd",
+            "ground_truth": "gt",
+            "extra_info": {"index": 3},
+            "method": "strict",
+            "shared_flag": True,
+        }
+    ]
+
+
+def test_combined_reward_ignores_infinite_score_in_total():
+    output = _call(
+        reward_function_names=["test_combined_inf", "test_combined_constant"],
+        reward_weights=[0.0, 1.0],
+    )
+
+    assert output[VERL_REWARD_SCORE_KEY] == 1.0
+    inf_score = output["test_combined_inf"]
+    assert isinstance(inf_score, float)
+    assert math.isinf(inf_score)
+
+
+@pytest.mark.parametrize("bad_weight", [math.nan, math.inf, -math.inf])
+def test_combined_reward_rejects_non_finite_weights(bad_weight):
+    with pytest.raises(ValueError, match="reward_weights entries must be finite"):
+        _call(
+            reward_function_names=["test_combined_constant"],
+            reward_weights=[bad_weight],
+        )
+
+
+@pytest.mark.parametrize("bad_weight", [True, "1.0"])
+def test_combined_reward_rejects_non_numeric_weights(bad_weight):
+    with pytest.raises(TypeError, match="reward_weights entries must be numbers"):
+        _call(
+            reward_function_names=["test_combined_constant"],
+            reward_weights=[bad_weight],
+        )
 
 
 def test_resolve_reward_functions_finds_built_in_rewards():
