@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import math
 import random
 
 from oumi.core.configs.params.synthesis_params import (
@@ -322,7 +323,9 @@ class DatasetPlanner:
         )
 
         # If cumulative probability is greater than 1, raise an error
-        if cumulative_override_probability > 1.0:
+        if cumulative_override_probability > 1.0 and not math.isclose(
+            cumulative_override_probability, 1.0
+        ):
             raise ValueError(
                 "Cumulative probability of combination sampling must "
                 "be less than or equal to 1.0."
