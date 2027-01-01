@@ -152,10 +152,12 @@ def extract_json(text: str, expected_type: type | None = list) -> dict | list | 
     def _matches_expected(value: object) -> bool:
         return expected_type is None or isinstance(value, expected_type)
 
-    json_match = re.search(r"```(?:json)?\s*([\s\S]*?)```", text)
-    if json_match:
+    for fence_match in re.finditer(r"```([^\s`]*)[ \t]*\r?\n?([\s\S]*?)```", text):
+        fence_lang = fence_match.group(1).lower()
+        if fence_lang not in ("", "json"):
+            continue
         try:
-            result = json.loads(json_match.group(1))
+            result = json.loads(fence_match.group(2))
             if _matches_expected(result):
                 return result
         except json.JSONDecodeError:
@@ -172,12 +174,7 @@ def extract_json(text: str, expected_type: type | None = list) -> dict | list | 
     # containing a list (e.g. `{"a": [1]}`) is not mistaken for the inner list.
     delimiters.sort(key=lambda pair: (text.find(pair[0]) == -1, text.find(pair[0])))
 
-    # Position of the leftmost JSON opener of *any* kind. ``raw_decode`` is only
-    # attempted from this position so that a value nested inside a wrapping
-    # structure of a different type (e.g. a ``{...}`` record inside a truncated
-    # ``[...]`` list while ``expected_type=dict``) is never returned on its own.
-    opener_positions = [i for i in (text.find("["), text.find("{")) if i != -1]
-    leading_start = min(opener_positions, default=-1)
+    decoder = json.JSONDecoder()
 
     def _is_inside_leading_value(leading: int, position: int) -> bool:
         """Whether ``position`` lies inside the JSON value that opens at ``leading``.
@@ -186,7 +183,7 @@ def extract_json(text: str, expected_type: type | None = list) -> dict | list | 
         parsing reached.
         """
         try:
-            _, value_end = json.JSONDecoder().raw_decode(text, leading)
+            _, value_end = decoder.raw_decode(text, leading)
         except json.JSONDecodeError as e:
             return e.pos > position
         return value_end > position
@@ -195,22 +192,21 @@ def extract_json(text: str, expected_type: type | None = list) -> dict | list | 
         start = text.find(open_char)
         if start == -1:
             continue
-        # Decode the first complete value starting at the leading opener; unlike
-        # the first-to-last span below, this tolerates stray brackets in trailing
-        # prose.
-        if start == leading_start:
-            try:
-                result, _ = json.JSONDecoder().raw_decode(text, start)
-                if _matches_expected(result):
-                    return result
-            except json.JSONDecodeError:
-                pass
-        if 0 <= leading_start < start and _is_inside_leading_value(
-            leading_start, start
-        ):
+        other_open = "{" if open_char == "[" else "["
+        other_start = text.find(other_open)
+        if 0 <= other_start < start and _is_inside_leading_value(other_start, start):
             # ``start`` belongs to the other-typed value that opens first, so
-            # slicing out of it would return a fragment of that value.
+            # decoding or slicing out of it would return a fragment of that value.
             continue
+        # Decode the first complete value starting at ``start``; unlike the
+        # first-to-last span below, this tolerates stray brackets in trailing
+        # prose.
+        try:
+            result, _ = decoder.raw_decode(text, start)
+            if _matches_expected(result):
+                return result
+        except json.JSONDecodeError:
+            pass
         end = text.rfind(close_char)
         if end > start:
             try:
