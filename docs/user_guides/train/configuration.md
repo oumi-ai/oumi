@@ -64,6 +64,7 @@ model:
 
   # Model loading
   adapter_model: null                                # Path to adapter model (auto-detected if model_name is adapter)
+  adapter_trainable: false                           # Set to true to continue training adapter_model (required with use_peft)
   tokenizer_name: null                               # Custom tokenizer name/path (defaults to model_name)
   tokenizer_pad_token: null                          # Override pad token
   tokenizer_kwargs: {}                               # Additional tokenizer args

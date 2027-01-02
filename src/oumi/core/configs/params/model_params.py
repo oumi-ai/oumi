@@ -60,7 +60,8 @@ class ModelParams(BaseParams):
     """Whether the adapter loaded from `adapter_model` keeps trainable weights.
 
     PEFT loads adapters frozen by default, which suits inference. Set True to continue
-    training an existing adapter, e.g. DPO on top of an SFT LoRA.
+    training an existing adapter, e.g. DPO on top of an SFT LoRA. Training with
+    `use_peft` and an adapter requires True.
     """
 
     tokenizer_name: str | None = None

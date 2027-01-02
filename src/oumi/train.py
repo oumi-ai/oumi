@@ -354,6 +354,20 @@ def train(
 
     config = _finalize_training_config(config)
 
+    # Adding a new adapter on top of a loaded one saves weights that PEFT can't load
+    # back, so fail before doing any expensive setup.
+    if (
+        config.training.use_peft
+        and config.model.adapter_model
+        and not config.model.adapter_trainable
+    ):
+        raise ValueError(
+            "training.use_peft is set, but the adapter at model.adapter_model "
+            f"({config.model.adapter_model}) is frozen. Set "
+            "model.adapter_trainable: true to continue training it. To train a new "
+            "adapter instead, merge the existing one into the base model first."
+        )
+
     # Check for potential multi-node DeepSpeed ZeRO-3 saving issue early
     if (
         config.deepspeed
@@ -513,11 +527,6 @@ def train(
         )
 
     use_peft = config.training.use_peft and config.peft
-    # A trainable adapter loaded from adapter_model is the PEFT model to keep
-    # training; wrapping it again would stack a fresh adapter on top of it.
-    has_trainable_adapter = bool(
-        config.model.adapter_model and config.model.adapter_trainable
-    )
 
     # Build model.
     model = build_model(
@@ -526,7 +535,9 @@ def train(
         **(additional_model_kwargs or {}),
     )
 
-    if use_peft and not has_trainable_adapter:
+    # An adapter loaded from adapter_model is the PEFT model to keep training;
+    # wrapping it again would stack a fresh adapter on top of it.
+    if use_peft and not config.model.adapter_model:
         logger.info("Building PEFT model...")
         model = build_peft_model(
             model, config.training.enable_gradient_checkpointing, config.peft
