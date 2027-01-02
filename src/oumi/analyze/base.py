@@ -21,7 +21,7 @@ from typing import Any, ClassVar, Generic, TypeVar
 from pydantic import BaseModel
 from transformers import PreTrainedTokenizerBase
 
-from oumi.core.types.conversation import ContentItem, Conversation, Message
+from oumi.core.types.conversation import ContentItem, Conversation, Message, Type
 
 TResult = TypeVar("TResult", bound=BaseModel)
 
@@ -121,12 +121,23 @@ class BaseAnalyzer(ABC, Generic[TResult]):
             The combined text proxy as a string. Empty if the message has
             neither content nor tool_calls.
         """
+        content = message.content
+        if isinstance(content, str):
+            if not message.tool_calls:
+                return content
+            tool_json = json.dumps(
+                [tc.model_dump(mode="json") for tc in message.tool_calls]
+            )
+            return f"{content} {tool_json}"
+
         parts: list[str] = []
-        if isinstance(message.content, str):
-            parts.append(message.content)
-        elif isinstance(message.content, list):
-            for item in message.content:
-                if isinstance(item, ContentItem) and isinstance(item.content, str):
+        if isinstance(content, list):
+            for item in content:
+                if (
+                    isinstance(item, ContentItem)
+                    and item.type == Type.TEXT
+                    and isinstance(item.content, str)
+                ):
                     parts.append(item.content)
         if message.tool_calls:
             parts.append(

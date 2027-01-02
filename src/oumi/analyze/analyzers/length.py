@@ -18,6 +18,7 @@ from typing import Any, Protocol, runtime_checkable
 
 import tiktoken
 from pydantic import BaseModel, Field
+from transformers import PreTrainedTokenizerBase
 
 from oumi.analyze.base import ConversationAnalyzer
 from oumi.core.registry import register_sample_analyzer
@@ -234,17 +235,33 @@ class LengthAnalyzer(ConversationAnalyzer[LengthMetrics]):
             LengthMetrics containing token counts.
         """
         message_token_counts: list[int] = []
-        role_token_counts: dict[Role, int] = {role: 0 for role in Role}
+        user_tokens = 0
+        assistant_tokens = 0
+        system_tokens = 0
+        tool_tokens = 0
 
         for message in conversation.messages:
-            text = self.get_text_content(message)
+            content = message.content
+            text = (
+                content
+                if isinstance(content, str) and not message.tool_calls
+                else self.get_text_content(message)
+            )
             token_count = self._count_tokens(text)
             message_token_counts.append(token_count)
 
-            role_token_counts[message.role] += token_count
+            role = message.role
+            if role == Role.USER:
+                user_tokens += token_count
+            elif role == Role.ASSISTANT:
+                assistant_tokens += token_count
+            elif role == Role.SYSTEM:
+                system_tokens += token_count
+            elif role == Role.TOOL:
+                tool_tokens += token_count
 
         total_tokens = sum(message_token_counts)
-        num_messages = len(conversation.messages)
+        num_messages = len(message_token_counts)
         avg_tokens = total_tokens / num_messages if num_messages > 0 else 0.0
         rendered_tokens = self._count_rendered_tokens(conversation)
 
@@ -254,11 +271,125 @@ class LengthAnalyzer(ConversationAnalyzer[LengthMetrics]):
             avg_tokens_per_message=avg_tokens,
             message_token_counts=message_token_counts,
             num_messages=num_messages,
-            user_total_tokens=role_token_counts[Role.USER],
-            assistant_total_tokens=role_token_counts[Role.ASSISTANT],
-            system_total_tokens=role_token_counts[Role.SYSTEM],
-            tool_total_tokens=role_token_counts[Role.TOOL],
+            user_total_tokens=user_tokens,
+            assistant_total_tokens=assistant_tokens,
+            system_total_tokens=system_tokens,
+            tool_total_tokens=tool_tokens,
         )
+
+    def _batch_count_tokens(self, texts: list[str]) -> list[int]:
+        """Count tokens for a batch of strings using the fastest exact backend path."""
+        if not texts:
+            return []
+        tokenizer = self.tokenizer
+        if tokenizer is None:
+            raise RuntimeError(
+                "No tokenizer configured. Either pass a tokenizer to __init__ "
+                "or use from_config({'tokenizer_name': 'cl100k_base'})."
+            )
+        if isinstance(tokenizer, tiktoken.Encoding):
+            # Direct encode() avoids tiktoken's encode_batch() per-call BPE
+            # synchronization overhead, which is significantly slower than a
+            # tight single-threaded encode loop.
+            encode = tokenizer.encode
+            return [len(encode(text, disallowed_special=())) for text in texts]
+        if isinstance(tokenizer, PreTrainedTokenizerBase) and getattr(
+            tokenizer, "is_fast", False
+        ):
+            encoded = tokenizer(
+                texts,
+                add_special_tokens=True,
+                return_attention_mask=False,
+                return_token_type_ids=False,
+            )["input_ids"]
+            return [len(ids) for ids in encoded]
+        encode = tokenizer.encode
+        return [len(encode(text)) for text in texts]
+
+    def analyze_batch(self, conversations: list[Conversation]) -> list[LengthMetrics]:
+        """Analyze token length metrics for a batch of conversations.
+
+        Batches tokenization for fast HuggingFace tokenizers and rendered chat
+        templates, and hoists tokenizer dispatch and role accumulation outside
+        per-conversation loops.
+        """
+        if not conversations:
+            return []
+
+        all_texts: list[str] = []
+        messages_per_conv: list[int] = []
+        has_chat_template = hasattr(self.tokenizer, "apply_chat_template")
+        rendered_indices: list[int] = []
+        rendered_texts: list[str] = []
+
+        get_text = self.get_text_content
+        for conv_idx, conversation in enumerate(conversations):
+            count = 0
+            for message in conversation.messages:
+                content = message.content
+                if isinstance(content, str) and not message.tool_calls:
+                    all_texts.append(content)
+                else:
+                    all_texts.append(get_text(message))
+                count += 1
+            messages_per_conv.append(count)
+
+            if has_chat_template:
+                try:
+                    rendered = self.get_conversation_text(
+                        conversation,
+                        self.tokenizer,  # type: ignore[arg-type]
+                    )
+                    rendered_indices.append(conv_idx)
+                    rendered_texts.append(rendered)
+                except Exception:
+                    pass
+
+        all_counts = self._batch_count_tokens(all_texts)
+        rendered_counts: dict[int, int] = {}
+        if rendered_texts:
+            batch_rendered = self._batch_count_tokens(rendered_texts)
+            rendered_counts = dict(zip(rendered_indices, batch_rendered))
+
+        results: list[LengthMetrics] = []
+        offset = 0
+        for conv_idx, num_messages in enumerate(messages_per_conv):
+            msg_counts = all_counts[offset : offset + num_messages]
+            offset += num_messages
+
+            user_tokens = 0
+            assistant_tokens = 0
+            system_tokens = 0
+            tool_tokens = 0
+            for message, token_count in zip(
+                conversations[conv_idx].messages, msg_counts
+            ):
+                role = message.role
+                if role == Role.USER:
+                    user_tokens += token_count
+                elif role == Role.ASSISTANT:
+                    assistant_tokens += token_count
+                elif role == Role.SYSTEM:
+                    system_tokens += token_count
+                elif role == Role.TOOL:
+                    tool_tokens += token_count
+
+            total_tokens = sum(msg_counts)
+            avg_tokens = total_tokens / num_messages if num_messages > 0 else 0.0
+            results.append(
+                LengthMetrics(
+                    total_tokens=total_tokens,
+                    rendered_tokens=rendered_counts.get(conv_idx),
+                    avg_tokens_per_message=avg_tokens,
+                    message_token_counts=msg_counts,
+                    num_messages=num_messages,
+                    user_total_tokens=user_tokens,
+                    assistant_total_tokens=assistant_tokens,
+                    system_total_tokens=system_tokens,
+                    tool_total_tokens=tool_tokens,
+                )
+            )
+        return results
 
     def analyze_text(self, text: str) -> LengthMetrics:
         """Analyze token length metrics for a single text string.

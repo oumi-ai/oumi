@@ -76,3 +76,17 @@ def test_get_text_content_concats_multimodal_content_and_tool_calls():
     text = BaseAnalyzer.get_text_content(msg)
     assert "Checking…" in text
     assert "get_weather" in text
+
+
+def test_get_text_content_excludes_image_path_and_url_items():
+    """IMAGE_PATH and IMAGE_URL ContentItems must not leak into text content."""
+    msg = Message(
+        role=Role.USER,
+        content=[
+            ContentItem(type=Type.IMAGE_PATH, content="/tmp/photo.png"),
+            ContentItem(type=Type.IMAGE_URL, content="https://example.com/pic.jpg"),
+            ContentItem(type=Type.TEXT, content="Describe this image"),
+            ContentItem(type=Type.IMAGE_BINARY, binary=b"\x89PNG"),
+        ],
+    )
+    assert BaseAnalyzer.get_text_content(msg) == "Describe this image"
