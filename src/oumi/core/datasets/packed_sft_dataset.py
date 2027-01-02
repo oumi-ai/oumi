@@ -13,6 +13,9 @@
 # limitations under the License.
 
 
+from array import array
+from typing import cast
+
 import torch
 from tqdm import tqdm
 from typing_extensions import override
@@ -68,6 +71,9 @@ class PackedSftDataset(BaseMapDataset):
         self._enable_padding = enable_padding
         self._data: list[dict[str, torch.Tensor]] = []
 
+        if max_seq_len <= 0:
+            raise ValueError("`max_seq_len` must be a positive integer.")
+
         if self._enable_padding and self._pad_token_id is None:
             raise ValueError(
                 "`pad_token_id` must be provided if `enable_padding` is True"
@@ -79,76 +85,314 @@ class PackedSftDataset(BaseMapDataset):
     @override
     def _load_data(self) -> None:
         """Pack the base dataset into constant-length samples."""
-        buffer = self._get_empty_buffer()
+        num_samples = len(self.base_dataset)
+        if num_samples == 0:
+            return
 
-        iterator = range(len(self.base_dataset))
+        # Inspect the first non-empty sample to pick the zero-unboxing path.
+        # Tensor inputs (e.g., BaseSftDataset(return_tensors=True)) stay in C++
+        # int64 tensors via chunk concatenation; Python list inputs pack into a
+        # contiguous C int64 array('q') buffer so torch.frombuffer avoids
+        # per-element PyLong unboxing/reboxing.
+        use_tensor_path: bool | None = None
+        for probe_idx in range(num_samples):
+            probe_ids = self.base_dataset[probe_idx]["input_ids"]
+            if len(probe_ids) > 0:
+                use_tensor_path = isinstance(probe_ids, torch.Tensor)
+                break
 
-        for idx in tqdm(
-            iterator,
+        if use_tensor_path is None:
+            # All samples are empty; still verify label lengths match.
+            for idx in range(num_samples):
+                sample = self.base_dataset[idx]
+                ids_len = len(sample["input_ids"])
+                labels_len = len(sample["labels"])
+                if ids_len != labels_len:
+                    raise ValueError(
+                        f"Sample {idx} has mismatched 'input_ids' ({ids_len}) "
+                        f"and 'labels' ({labels_len}) lengths."
+                    )
+            return
+
+        iterator = tqdm(
+            range(num_samples),
             desc="Packing dataset",
             dynamic_ncols=True,
             disable=self._disable_tqdm,
-        ):
-            sample = self.base_dataset[idx]
-            sample_len = len(sample["input_ids"])
+        )
+        if use_tensor_path:
+            self._pack_tensor_samples(iterator)
+        else:
+            self._pack_sequence_samples(iterator)
 
-            if sample_len > self._max_seq_len and not self._split_samples:
-                # We can't split samples, and the sample is too long to fit in
-                # the context window. There is no way to handle this sample
+    def _pack_tensor_samples(self, iterator) -> None:
+        """Pack tensor samples directly without per-token Python unboxing."""
+        max_len = self._max_seq_len
+        split_samples = self._split_samples
+        concat_token_id = self._concat_token_id
+        pad_enabled = self._enable_padding and self._pad_token_id is not None
+        pad_token_id = self._pad_token_id if self._pad_token_id is not None else 0
+
+        concat_id_tensor = (
+            torch.tensor([concat_token_id], dtype=torch.long)
+            if concat_token_id is not None
+            else None
+        )
+        concat_label_tensor = (
+            torch.tensor([LABEL_IGNORE_INDEX], dtype=torch.long)
+            if concat_token_id is not None
+            else None
+        )
+
+        ids_chunks: list[torch.Tensor] = []
+        labels_chunks: list[torch.Tensor] = []
+        buf_len = 0
+        data = self._data
+
+        def _flush_tensor_chunks() -> None:
+            nonlocal buf_len
+            if len(ids_chunks) == 1:
+                cat_ids = ids_chunks[0]
+                cat_labels = labels_chunks[0]
+                owns_storage = False
+            else:
+                cat_ids = torch.cat(ids_chunks)
+                cat_labels = torch.cat(labels_chunks)
+                owns_storage = True
+
+            if pad_enabled and buf_len < max_len:
+                out_ids = torch.empty(max_len, dtype=torch.long)
+                out_ids[:buf_len] = cat_ids
+                out_ids[buf_len:] = pad_token_id
+
+                out_labels = torch.empty(max_len, dtype=torch.long)
+                out_labels[:buf_len] = cat_labels
+                out_labels[buf_len:] = LABEL_IGNORE_INDEX
+                data.append({"input_ids": out_ids, "labels": out_labels})
+            elif owns_storage:
+                data.append({"input_ids": cat_ids, "labels": cat_labels})
+            else:
+                data.append(
+                    {"input_ids": cat_ids.clone(), "labels": cat_labels.clone()}
+                )
+
+            ids_chunks.clear()
+            labels_chunks.clear()
+            buf_len = 0
+
+        def _to_1d_long(value) -> torch.Tensor:
+            if isinstance(value, torch.Tensor):
+                t = value if value.dtype == torch.long else value.to(dtype=torch.long)
+                return t if t.ndim == 1 else t.reshape(-1)
+            return torch.as_tensor(value, dtype=torch.long).reshape(-1)
+
+        for idx in iterator:
+            sample = self.base_dataset[idx]
+            src_ids = sample["input_ids"]
+            src_labels = sample["labels"]
+            sample_len = (
+                src_ids.numel() if isinstance(src_ids, torch.Tensor) else len(src_ids)
+            )
+            labels_len = (
+                src_labels.numel()
+                if isinstance(src_labels, torch.Tensor)
+                else len(src_labels)
+            )
+            if sample_len != labels_len:
+                raise ValueError(
+                    f"Sample {idx} has mismatched 'input_ids' ({sample_len}) "
+                    f"and 'labels' ({labels_len}) lengths."
+                )
+
+            if sample_len > max_len and not split_samples:
                 logger.warning(
-                    f"Dataset sample is too long ({sample_len} > {self._max_seq_len}). "
+                    f"Dataset sample is too long ({sample_len} > {max_len}). "
                     "Please set `split_samples=True` or increase `max_seq_len`. "
                     "This sample will be skipped."
                 )
                 continue
 
-            if (
-                self._get_potential_sample_len(sample=sample, buffer=buffer)
-                == self._max_seq_len
-            ):
-                # Done with the current buffer, we need to create a new pack
-                self._append_sample_to_buffer(sample=sample, buffer=buffer)
-                self._append_packed_sample_to_dataset(buffer)
-                buffer = self._get_empty_buffer()
-                continue
-            elif (
-                self._get_potential_sample_len(sample=sample, buffer=buffer)
-                < self._max_seq_len
-            ):
-                # We still have space in the buffer, so we add the sample to it
-                # and keep going
-                self._append_sample_to_buffer(sample=sample, buffer=buffer)
+            if sample_len == 0:
                 continue
 
-            # We don't have space in the buffer, so we need to create a new pack
-            if self._split_samples:
-                self._append_sample_to_buffer(sample=sample, buffer=buffer)
+            add_concat = concat_token_id is not None and buf_len > 0
+            potential_len = buf_len + sample_len + (1 if add_concat else 0)
 
-                while self._get_sample_len(buffer) >= self._max_seq_len:
-                    finished_sample, buffer = self._split_sample(
-                        buffer, cutoff=self._max_seq_len
-                    )
-                    self._append_packed_sample_to_dataset(finished_sample)
-            else:
-                # We're not allow to split samples, but buffer + sample is too large
-                if self._get_sample_len(buffer) == 0:
-                    self._append_sample_to_buffer(sample=sample, buffer=buffer)
-                    self._append_packed_sample_to_dataset(buffer)
-                else:
-                    self._append_packed_sample_to_dataset(buffer)
-                    buffer = self._get_empty_buffer()
-                    self._append_sample_to_buffer(sample=sample, buffer=buffer)
+            if not split_samples and potential_len > max_len and buf_len > 0:
+                _flush_tensor_chunks()
+                add_concat = False
+                potential_len = sample_len
 
-        # Handle remaining samples in buffer
-        if self._get_sample_len(buffer) > 0:
-            if self._split_samples:
-                while self._get_sample_len(buffer) > 0:
-                    finished_sample, buffer = self._split_sample(
-                        buffer, cutoff=self._max_seq_len
+            if add_concat:
+                assert concat_id_tensor is not None
+                assert concat_label_tensor is not None
+                ids_chunks.append(concat_id_tensor)
+                labels_chunks.append(concat_label_tensor)
+
+            ids_chunks.append(_to_1d_long(src_ids))
+            labels_chunks.append(_to_1d_long(src_labels))
+            buf_len = potential_len
+
+            if split_samples:
+                if buf_len >= max_len:
+                    flat_ids = (
+                        ids_chunks[0] if len(ids_chunks) == 1 else torch.cat(ids_chunks)
                     )
-                    self._append_packed_sample_to_dataset(finished_sample)
+                    flat_labels = (
+                        labels_chunks[0]
+                        if len(labels_chunks) == 1
+                        else torch.cat(labels_chunks)
+                    )
+                    offset = 0
+                    while buf_len - offset >= max_len:
+                        end = offset + max_len
+                        data.append(
+                            {
+                                "input_ids": flat_ids[offset:end].clone(),
+                                "labels": flat_labels[offset:end].clone(),
+                            }
+                        )
+                        offset = end
+
+                    rem = buf_len - offset
+                    ids_chunks.clear()
+                    labels_chunks.clear()
+                    if rem > 0:
+                        ids_chunks.append(flat_ids[offset:].clone())
+                        labels_chunks.append(flat_labels[offset:].clone())
+                    buf_len = rem
+            elif buf_len == max_len:
+                _flush_tensor_chunks()
+
+        if buf_len > 0:
+            _flush_tensor_chunks()
+
+    def _pack_sequence_samples(self, iterator) -> None:
+        """Pack Python sequence samples using a contiguous C int64 array buffer."""
+        max_len = self._max_seq_len
+        split_samples = self._split_samples
+        concat_token_id = self._concat_token_id
+        pad_enabled = self._enable_padding and self._pad_token_id is not None
+        pad_token_id = self._pad_token_id if self._pad_token_id is not None else 0
+
+        buf_ids = array("q")
+        buf_labels = array("q")
+        data = self._data
+
+        def _flush_array_buffer() -> None:
+            length = len(buf_ids)
+            if pad_enabled and length < max_len:
+                out_ids = torch.empty(max_len, dtype=torch.long)
+                out_ids[:length] = torch.frombuffer(buf_ids, dtype=torch.long)
+                out_ids[length:] = pad_token_id
+
+                out_labels = torch.empty(max_len, dtype=torch.long)
+                out_labels[:length] = torch.frombuffer(buf_labels, dtype=torch.long)
+                out_labels[length:] = LABEL_IGNORE_INDEX
+                data.append({"input_ids": out_ids, "labels": out_labels})
             else:
-                self._append_packed_sample_to_dataset(buffer)
+                data.append(
+                    {
+                        "input_ids": torch.frombuffer(
+                            buf_ids, dtype=torch.long
+                        ).clone(),
+                        "labels": torch.frombuffer(
+                            buf_labels, dtype=torch.long
+                        ).clone(),
+                    }
+                )
+
+        for idx in iterator:
+            sample = self.base_dataset[idx]
+            src_ids = sample["input_ids"]
+            src_labels = sample["labels"]
+            sample_len = (
+                src_ids.numel() if isinstance(src_ids, torch.Tensor) else len(src_ids)
+            )
+            labels_len = (
+                src_labels.numel()
+                if isinstance(src_labels, torch.Tensor)
+                else len(src_labels)
+            )
+            if sample_len != labels_len:
+                raise ValueError(
+                    f"Sample {idx} has mismatched 'input_ids' ({sample_len}) "
+                    f"and 'labels' ({labels_len}) lengths."
+                )
+
+            if sample_len > max_len and not split_samples:
+                logger.warning(
+                    f"Dataset sample is too long ({sample_len} > {max_len}). "
+                    "Please set `split_samples=True` or increase `max_seq_len`. "
+                    "This sample will be skipped."
+                )
+                continue
+
+            if sample_len == 0:
+                continue
+
+            buf_len = len(buf_ids)
+            add_concat = concat_token_id is not None and buf_len > 0
+            potential_len = buf_len + sample_len + (1 if add_concat else 0)
+
+            if not split_samples and potential_len > max_len and buf_len > 0:
+                _flush_array_buffer()
+                buf_ids = array("q")
+                buf_labels = array("q")
+                buf_len = 0
+                add_concat = False
+                potential_len = sample_len
+
+            if add_concat:
+                buf_ids.append(concat_token_id)  # type: ignore[arg-type]
+                buf_labels.append(LABEL_IGNORE_INDEX)
+
+            if isinstance(src_ids, torch.Tensor) and isinstance(
+                src_labels, torch.Tensor
+            ):
+                buf_ids.extend(cast(list[int], src_ids.reshape(-1).tolist()))
+                buf_labels.extend(cast(list[int], src_labels.reshape(-1).tolist()))
+            else:
+                buf_ids.extend(
+                    src_ids.reshape(-1).tolist()
+                    if isinstance(src_ids, torch.Tensor)
+                    else src_ids
+                )
+                buf_labels.extend(
+                    cast(list[int], src_labels.reshape(-1).tolist())
+                    if isinstance(src_labels, torch.Tensor)
+                    else src_labels
+                )
+
+            if split_samples:
+                cur_len = len(buf_ids)
+                if cur_len >= max_len:
+                    view_ids = torch.frombuffer(buf_ids, dtype=torch.long)
+                    view_labels = torch.frombuffer(buf_labels, dtype=torch.long)
+                    offset = 0
+                    while cur_len - offset >= max_len:
+                        end = offset + max_len
+                        data.append(
+                            {
+                                "input_ids": view_ids[offset:end].clone(),
+                                "labels": view_labels[offset:end].clone(),
+                            }
+                        )
+                        offset = end
+
+                    if offset < cur_len:
+                        buf_ids = array("q", buf_ids[offset:])
+                        buf_labels = array("q", buf_labels[offset:])
+                    else:
+                        buf_ids = array("q")
+                        buf_labels = array("q")
+            elif len(buf_ids) == max_len:
+                _flush_array_buffer()
+                buf_ids = array("q")
+                buf_labels = array("q")
+
+        if len(buf_ids) > 0:
+            _flush_array_buffer()
 
     @override
     def __getitem__(self, idx: int) -> dict[str, torch.Tensor]:
