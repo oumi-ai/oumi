@@ -315,34 +315,38 @@ def conversation_to_dataframes(
     Returns:
         Tuple of (conversation_df, message_df)
     """
-    # Create conversation-level data
-    conversation_data = {
-        "conversation_index": conversation_idx,
-        "conversation_id": conversation_id,
-        "num_messages": len(conversation.messages),
-        "conversation_text_content": render_conversation_as_text(conversation),
-    }
-    conversation_df = pd.DataFrame([conversation_data])
-
-    # Create message-level data
-    messages_data = []
+    rendered_parts: list[str] = []
+    messages_data: list[dict[str, Any]] = []
     for msg_idx, message in enumerate(conversation.messages):
+        content = message.content
         text_content = (
-            message.content
-            if isinstance(message.content, str)
+            content
+            if isinstance(content, str)
             else message.compute_flattened_text_content()
         )
+        role_str = message.role.value
+        rendered_parts.append(f"{role_str.upper()}: {text_content}")
         messages_data.append(
             {
                 "conversation_index": conversation_idx,
                 "conversation_id": conversation_id,
                 "message_index": msg_idx,
                 "message_id": message.id or f"msg_{msg_idx}",
-                "role": message.role.value,
+                "role": role_str,
                 "text_content": text_content,
             }
         )
 
+    # Create conversation-level data
+    conversation_data = {
+        "conversation_index": conversation_idx,
+        "conversation_id": conversation_id,
+        "num_messages": len(conversation.messages),
+        "conversation_text_content": "\n".join(rendered_parts),
+    }
+    conversation_df = pd.DataFrame([conversation_data])
+
+    # Create message-level data
     message_df = pd.DataFrame(messages_data)
     return conversation_df, message_df
 
@@ -472,8 +476,17 @@ def _convert_conversation_dataset_to_dataframes(
     dataset, items_to_analyze: int, dataset_name: str
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Convert datasets with conversation() method to DataFrames."""
-    conversation_df_list = []
-    message_df_list = []
+    conv_indices: list[int] = []
+    conv_ids: list[str] = []
+    conv_num_messages: list[int] = []
+    conv_texts: list[str] = []
+
+    msg_conv_indices: list[int] = []
+    msg_conv_ids: list[str] = []
+    msg_indices: list[int] = []
+    msg_ids: list[str] = []
+    msg_roles: list[str] = []
+    msg_texts: list[str] = []
 
     for conversation_idx in tqdm(
         range(items_to_analyze),
@@ -482,25 +495,56 @@ def _convert_conversation_dataset_to_dataframes(
     ):
         conversation = dataset.conversation(conversation_idx)
         conversation_id = conversation.conversation_id or str(conversation_idx)
-        conversation_df, message_df = conversation_to_dataframes(
-            conversation, conversation_id, conversation_idx
-        )
+        messages = conversation.messages
 
-        # Collect all DataFrames for concatenation
-        if not conversation_df.empty:
-            conversation_df_list.append(conversation_df)
-        if not message_df.empty:
-            message_df_list.append(message_df)
+        conv_indices.append(conversation_idx)
+        conv_ids.append(conversation_id)
+        conv_num_messages.append(len(messages))
 
-    # Create complete DataFrames by concatenating all individual DataFrames
+        rendered_parts: list[str] = []
+        for msg_idx, message in enumerate(messages):
+            content = message.content
+            text_content = (
+                content
+                if isinstance(content, str)
+                else message.compute_flattened_text_content()
+            )
+            role_str = message.role.value
+            rendered_parts.append(f"{role_str.upper()}: {text_content}")
+
+            msg_conv_indices.append(conversation_idx)
+            msg_conv_ids.append(conversation_id)
+            msg_indices.append(msg_idx)
+            msg_ids.append(message.id or f"msg_{msg_idx}")
+            msg_roles.append(role_str)
+            msg_texts.append(text_content)
+
+        conv_texts.append("\n".join(rendered_parts))
+
     conversations_df = (
-        pd.concat(conversation_df_list, ignore_index=True)
-        if conversation_df_list
+        pd.DataFrame(
+            {
+                "conversation_index": conv_indices,
+                "conversation_id": conv_ids,
+                "num_messages": conv_num_messages,
+                "conversation_text_content": conv_texts,
+            }
+        )
+        if conv_indices
         else pd.DataFrame()
     )
     messages_df = (
-        pd.concat(message_df_list, ignore_index=True)
-        if message_df_list
+        pd.DataFrame(
+            {
+                "conversation_index": msg_conv_indices,
+                "conversation_id": msg_conv_ids,
+                "message_index": msg_indices,
+                "message_id": msg_ids,
+                "role": msg_roles,
+                "text_content": msg_texts,
+            }
+        )
+        if msg_conv_indices
         else pd.DataFrame()
     )
 
