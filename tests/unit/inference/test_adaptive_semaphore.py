@@ -813,3 +813,52 @@ async def test_semaphore_keeps_a_handed_over_permit_while_the_lock_is_busy():
         await semaphore._release_async()
     assert semaphore._current_capacity == 1
     assert len(semaphore._waiters) == 0
+
+
+@pytest.mark.asyncio
+async def test_polite_semaphore_bounds_queue_after_capacity_decrease(mock_time):
+    """Excess releases after shrinking capacity never grow _queue past _max_capacity."""
+    semaphore = PoliteAdaptiveSemaphore(capacity=4, politeness_policy=10.0)
+    mock_time.time.return_value = 100.0
+
+    # Acquire all 4 permits, then shrink capacity to 2 while all 4 are held.
+    for _ in range(4):
+        assert await semaphore.acquire() is True
+    assert len(semaphore._queue) == 0
+
+    await semaphore.adjust_capacity(2)
+    assert len(semaphore._queue) == 2
+
+    # Releasing all 4 excess holders must keep len(_queue) <= 2.
+    for i in range(4):
+        mock_time.time.return_value = 101.0 + i
+        await semaphore._release_async()
+        assert len(semaphore._queue) == 2
+
+    assert list(semaphore._queue) == [113.0, 114.0]
+
+
+@pytest.mark.asyncio
+async def test_polite_semaphore_resizes_queue_before_waking_waiters(mock_time):
+    """Waiters woken by adjust_capacity see the already-resized politeness queue."""
+    semaphore = PoliteAdaptiveSemaphore(capacity=1, politeness_policy=10.0)
+    mock_time.time.return_value = 100.0
+    assert await semaphore.acquire() is True
+
+    observed_queue_lens: list[int] = []
+    orig_get_wait_time = semaphore._get_wait_time
+
+    def spy_get_wait_time():
+        observed_queue_lens.append(len(semaphore._queue))
+        return orig_get_wait_time()
+
+    semaphore._get_wait_time = spy_get_wait_time  # type: ignore[method-assign]
+
+    waiter = asyncio.create_task(semaphore.acquire())
+    await asyncio.sleep(0)
+    assert len(semaphore._waiters) == 1
+
+    await semaphore.adjust_capacity(3)
+    await waiter
+
+    assert observed_queue_lens == [3]

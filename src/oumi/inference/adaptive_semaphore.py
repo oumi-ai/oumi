@@ -61,7 +61,7 @@ class AdaptiveSemaphore:
         waiter_future = None
         async with self._lock:
             if self.locked():
-                waiter_future = asyncio.get_event_loop().create_future()
+                waiter_future = asyncio.get_running_loop().create_future()
                 self._waiters.append(waiter_future)
             else:
                 self._current_capacity -= 1
@@ -89,9 +89,18 @@ class AdaptiveSemaphore:
             except ValueError:
                 pass
 
+    def _before_release_locked(self) -> None:
+        """Hook executed under ``self._lock`` before releasing a permit."""
+
+    def _on_capacity_adjusted_locked(
+        self, old_capacity: int, new_capacity: int
+    ) -> None:
+        """Hook executed under ``self._lock`` before waking waiters on resize."""
+
     async def _release_async(self):
         """Release a permit."""
         async with self._lock:
+            self._before_release_locked()
             self._current_capacity = min(self._current_capacity + 1, self._max_capacity)
 
             # Wake up the next waiter if any
@@ -112,13 +121,15 @@ class AdaptiveSemaphore:
             raise ValueError("New capacity must be greater than 0.")
 
         async with self._lock:
-            capacity_change = new_capacity - self._max_capacity
+            old_capacity = self._max_capacity
+            capacity_change = new_capacity - old_capacity
             self._max_capacity = new_capacity
             # The count may go negative when the new capacity is below the
             # number of permits in use. Those permits are then owed: each
             # release pays one back before any waiter is admitted, so the number
             # of holders converges to the new capacity.
             self._current_capacity += capacity_change
+            self._on_capacity_adjusted_locked(old_capacity, new_capacity)
 
             # If we increased capacity, wake up waiters
             if capacity_change > 0:
@@ -169,19 +180,25 @@ class PoliteAdaptiveSemaphore(AdaptiveSemaphore):
             return next_start_time, next_start_time
         return next_start_time - time.time(), next_start_time
 
-    async def adjust_capacity(self, new_capacity: int):
-        """Adjust the semaphore capacity."""
-        await super().adjust_capacity(new_capacity)
-        # If we decrease capacity, we should remove the oldest values from the queue.
+    def _before_release_locked(self) -> None:
+        while len(self._queue) >= self._max_capacity:
+            self._queue.popleft()
+        self._queue.append(time.time() + self._politeness_policy)
+
+    def _on_capacity_adjusted_locked(
+        self, old_capacity: int, new_capacity: int
+    ) -> None:
+        # If we decrease capacity, remove the oldest values from the queue before
+        # any waiters are woken.
         if len(self._queue) > new_capacity:
             for _ in range(len(self._queue) - new_capacity):
                 self._queue.popleft()
-        # If we increase capacity, we should pad the queue with -1.
+        # If we increase capacity, pad the queue with -1.
         elif len(self._queue) < new_capacity:
             for _ in range(new_capacity - len(self._queue)):
                 self._queue.append(-1)
 
-    async def acquire(self):
+    async def acquire(self) -> bool:
         """Acquires the semaphore and waits for the politeness policy to be respected.
 
         If the queue is empty, no wait is needed.
@@ -197,12 +214,4 @@ class PoliteAdaptiveSemaphore(AdaptiveSemaphore):
                 self._queue.appendleft(start_time)
                 await AdaptiveSemaphore._release_async(self)
                 raise
-
-    async def _release_async(self):
-        """Releases the semaphore.
-
-        Adds the current time to the queue. So the next task will wait for the
-        politeness policy to be respected.
-        """
-        self._queue.append(time.time() + self._politeness_policy)
-        await super()._release_async()
+        return True
