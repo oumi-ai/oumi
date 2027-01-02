@@ -806,3 +806,44 @@ def test_freeze_model_layers():
         )
         == 5
     ), "Redunant multiple nested layers not handled correctly"
+
+
+@pytest.mark.parametrize("padding_side", ["right", "left"])
+@pytest.mark.parametrize("padding_value", [0, -100, 7])
+def test_pad_sequences_fast_paths_match_torch_pad_sequence(
+    padding_side: str, padding_value: int
+):
+    test_cases = [
+        # Uniform-length 1D int lists
+        [[1, 2, 3], [4, 5, 6], [7, 8, 9]],
+        # Variable-length 1D int lists with an empty leading list
+        [[], [1, 2, 3], [4], [5, 6]],
+        # Variable-length 1D float lists
+        [[1.5, 2.5], [3.5], [4.5, 5.5, 6.5]],
+        # Boolean lists (must preserve torch.bool dtype via fallback)
+        [[True, False, True], [False]],
+        # 1D int32 NumPy arrays (variable and uniform)
+        [
+            np.array([1, 2, 3], dtype=np.int32),
+            np.array([4], dtype=np.int32),
+            np.array([5, 6], dtype=np.int32),
+        ],
+        [
+            np.array([1.0, 2.0], dtype=np.float32),
+            np.array([3.0, 4.0], dtype=np.float32),
+        ],
+    ]
+
+    for sequences in test_cases:
+        actual = pad_sequences(
+            sequences, padding_value=padding_value, padding_side=padding_side
+        )
+        expected = torch.nn.utils.rnn.pad_sequence(
+            convert_to_list_of_tensors(sequences),
+            batch_first=True,
+            padding_value=padding_value,
+            padding_side=padding_side,
+        )
+        assert actual.dtype == expected.dtype
+        assert actual.shape == expected.shape
+        assert torch.equal(actual, expected)

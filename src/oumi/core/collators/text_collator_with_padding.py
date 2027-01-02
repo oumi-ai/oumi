@@ -12,7 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import collections
 from typing import Any, NamedTuple
 
 from oumi.core.tokenizers.base_tokenizer import BaseTokenizer
@@ -144,13 +143,22 @@ class TextCollatorWithPadding:
         Returns:
             Dict[str, torch.Tensor]: Processed batch.
         """
-        collation_inputs: dict[str, list[Any]] = collections.defaultdict(list)
-        labels_on = _LABELS_KEY in batch[0]
-        attention_mask_on = _ATTENTION_MASK_KEY in batch[0]
-        cross_attention_mask_on = _CROSS_ATTENTION_MASK_KEY in batch[0]
+        first_item = batch[0]
+        labels_on = _LABELS_KEY in first_item
+        attention_mask_on = _ATTENTION_MASK_KEY in first_item
+        cross_attention_mask_on = _CROSS_ATTENTION_MASK_KEY in first_item
+
+        input_ids_list: list[Any] = []
+        attention_mask_list: list[Any] = []
+        cross_attention_mask_list: list[Any] | None = (
+            [] if cross_attention_mask_on else None
+        )
+        labels_list: list[Any] | None = [] if labels_on else None
 
         # Maximum sequence lengths in this batch.
         batch_max_input_ids_length: int = 0
+        max_length = self._max_length
+        truncation = self._truncation
 
         for item in batch:
             if _INPUT_IDS_KEY not in item:
@@ -158,41 +166,115 @@ class TextCollatorWithPadding:
                     f"Item doesn't contain '{_INPUT_IDS_KEY}' key. "
                     f"Available keys: {item.keys()}"
                 )
-            batch_max_input_ids_length = max(
-                batch_max_input_ids_length, len(item[_INPUT_IDS_KEY])
-            )
+            input_ids = item[_INPUT_IDS_KEY]
+            input_ids_len = len(input_ids)
+            if input_ids_len > batch_max_input_ids_length:
+                batch_max_input_ids_length = input_ids_len
 
-            collation_inputs[_INPUT_IDS_KEY].append(item[_INPUT_IDS_KEY])
-            collation_inputs[_ATTENTION_MASK_KEY].append(
-                item[_ATTENTION_MASK_KEY]
-                if attention_mask_on
-                else create_ones_like(item[_INPUT_IDS_KEY])
-            )
+            if max_length is not None:
+                if truncation:
+                    if input_ids_len > max_length:
+                        input_ids = input_ids[0:max_length]
+                        input_ids_len = len(input_ids)
+                    input_ids_list.append(input_ids)
 
-            if cross_attention_mask_on:
-                collation_inputs[_CROSS_ATTENTION_MASK_KEY].append(
-                    item[_CROSS_ATTENTION_MASK_KEY]
-                )
-            if labels_on:
-                collation_inputs[_LABELS_KEY].append(item[_LABELS_KEY])
+                    if attention_mask_on:
+                        attention_mask = item[_ATTENTION_MASK_KEY]
+                        if len(attention_mask) > max_length:
+                            attention_mask = attention_mask[0:max_length]
+                    else:
+                        attention_mask = (
+                            [1] * input_ids_len
+                            if type(input_ids) is list
+                            else create_ones_like(input_ids)
+                        )
+                    attention_mask_list.append(attention_mask)
 
-            if self._max_length is not None:
-                if self._truncation:
-                    for key in collation_inputs:
-                        collation_inputs[key] = [
-                            item[0 : self._max_length] for item in collation_inputs[key]
-                        ]
+                    if cross_attention_mask_list is not None:
+                        cross_attention_mask = item[_CROSS_ATTENTION_MASK_KEY]
+                        if len(cross_attention_mask) > max_length:
+                            cross_attention_mask = cross_attention_mask[0:max_length]
+                        cross_attention_mask_list.append(cross_attention_mask)
+
+                    if labels_list is not None:
+                        labels = item[_LABELS_KEY]
+                        if len(labels) > max_length:
+                            labels = labels[0:max_length]
+                        labels_list.append(labels)
                 else:
-                    for key in collation_inputs:
-                        for item in collation_inputs[key]:
-                            seq_len = len(item)
-                            if seq_len > self._max_length:
-                                raise ValueError(
-                                    "Maximum sequence length exceeded. "
-                                    "You should probably activate truncation. "
-                                    f"'{key}' length: ({seq_len}). "
-                                    f"Maximum model length: ({self._max_length})"
-                                )
+                    if input_ids_len > max_length:
+                        raise ValueError(
+                            "Maximum sequence length exceeded. "
+                            "You should probably activate truncation. "
+                            f"'{_INPUT_IDS_KEY}' length: ({input_ids_len}). "
+                            f"Maximum model length: ({max_length})"
+                        )
+                    input_ids_list.append(input_ids)
+
+                    if attention_mask_on:
+                        attention_mask = item[_ATTENTION_MASK_KEY]
+                        mask_len = len(attention_mask)
+                        if mask_len > max_length:
+                            raise ValueError(
+                                "Maximum sequence length exceeded. "
+                                "You should probably activate truncation. "
+                                f"'{_ATTENTION_MASK_KEY}' length: ({mask_len}). "
+                                f"Maximum model length: ({max_length})"
+                            )
+                    else:
+                        attention_mask = (
+                            [1] * input_ids_len
+                            if type(input_ids) is list
+                            else create_ones_like(input_ids)
+                        )
+                    attention_mask_list.append(attention_mask)
+
+                    if cross_attention_mask_list is not None:
+                        cross_attention_mask = item[_CROSS_ATTENTION_MASK_KEY]
+                        cam_len = len(cross_attention_mask)
+                        if cam_len > max_length:
+                            raise ValueError(
+                                "Maximum sequence length exceeded. "
+                                "You should probably activate truncation. "
+                                f"'{_CROSS_ATTENTION_MASK_KEY}' length: ({cam_len}). "
+                                f"Maximum model length: ({max_length})"
+                            )
+                        cross_attention_mask_list.append(cross_attention_mask)
+
+                    if labels_list is not None:
+                        labels = item[_LABELS_KEY]
+                        labels_len = len(labels)
+                        if labels_len > max_length:
+                            raise ValueError(
+                                "Maximum sequence length exceeded. "
+                                "You should probably activate truncation. "
+                                f"'{_LABELS_KEY}' length: ({labels_len}). "
+                                f"Maximum model length: ({max_length})"
+                            )
+                        labels_list.append(labels)
+            else:
+                input_ids_list.append(input_ids)
+                if attention_mask_on:
+                    attention_mask_list.append(item[_ATTENTION_MASK_KEY])
+                else:
+                    attention_mask_list.append(
+                        [1] * input_ids_len
+                        if type(input_ids) is list
+                        else create_ones_like(input_ids)
+                    )
+                if cross_attention_mask_list is not None:
+                    cross_attention_mask_list.append(item[_CROSS_ATTENTION_MASK_KEY])
+                if labels_list is not None:
+                    labels_list.append(item[_LABELS_KEY])
+
+        collation_inputs: dict[str, list[Any]] = {
+            _INPUT_IDS_KEY: input_ids_list,
+            _ATTENTION_MASK_KEY: attention_mask_list,
+        }
+        if cross_attention_mask_list is not None:
+            collation_inputs[_CROSS_ATTENTION_MASK_KEY] = cross_attention_mask_list
+        if labels_list is not None:
+            collation_inputs[_LABELS_KEY] = labels_list
 
         # Update global (dataset) maximum lengths, and log a warning
         # about truncation if needed.

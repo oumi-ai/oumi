@@ -446,6 +446,91 @@ def pad_sequences_left_side(
     return pad_sequences(sequences, padding_value=padding_value, padding_side="left")
 
 
+def _pad_1d_sequences_fast(
+    sequences: list[Any],
+    *,
+    padding_value: float,
+    padding_side: str,
+) -> torch.Tensor | None:
+    """Fast path for padding 1D lists or 1D NumPy arrays without per-row tensors."""
+    batch_size = len(sequences)
+    first = sequences[0]
+    if len(first) == 0:
+        return None
+    is_left = padding_side == "left"
+
+    if isinstance(first, list):
+        elem_type = type(first[0])
+        if elem_type is int:
+            dtype: np.dtype[Any] = np.dtype(
+                np.float64 if type(padding_value) is float else np.int64
+            )
+        elif elem_type is float:
+            dtype = np.dtype(np.float64)
+        else:
+            return None
+
+        lengths = [len(seq) for seq in sequences]
+        max_len = max(lengths)
+        if all(length == max_len for length in lengths):
+            return torch.from_numpy(np.asarray(sequences, dtype=dtype))
+
+        out = (
+            np.zeros((batch_size, max_len), dtype=dtype)
+            if padding_value == 0
+            else np.full((batch_size, max_len), padding_value, dtype=dtype)
+        )
+        if is_left:
+            for i, seq in enumerate(sequences):
+                n = lengths[i]
+                if n:
+                    out[i, max_len - n :] = seq
+        else:
+            for i, seq in enumerate(sequences):
+                n = lengths[i]
+                if n:
+                    out[i, :n] = seq
+        return torch.from_numpy(out)
+
+    if isinstance(first, np.ndarray) and first.ndim == 1:
+        first_dtype = first.dtype
+        lengths = []
+        max_len = 0
+        uniform = True
+        for arr in sequences:
+            if not isinstance(arr, np.ndarray) or arr.ndim != 1:
+                return None
+            if arr.dtype != first_dtype:
+                return None
+            n = arr.shape[0]
+            lengths.append(n)
+            if n > max_len:
+                max_len = n
+            if n != lengths[0]:
+                uniform = False
+        if uniform:
+            return torch.from_numpy(np.stack(sequences))
+
+        out = (
+            np.zeros((batch_size, max_len), dtype=first_dtype)
+            if padding_value == 0
+            else np.full((batch_size, max_len), padding_value, dtype=first_dtype)
+        )
+        if is_left:
+            for i, arr in enumerate(sequences):
+                n = lengths[i]
+                if n:
+                    out[i, max_len - n :] = arr
+        else:
+            for i, arr in enumerate(sequences):
+                n = lengths[i]
+                if n:
+                    out[i, :n] = arr
+        return torch.from_numpy(out)
+
+    return None
+
+
 def pad_sequences(
     sequences: list[T], *, padding_value: float = 0, padding_side: str | None = None
 ) -> torch.Tensor:
@@ -472,6 +557,13 @@ def pad_sequences(
 
     if len(sequences) == 0:
         raise ValueError("Empty list is not allowed.")
+
+    fast_result = _pad_1d_sequences_fast(
+        sequences, padding_value=padding_value, padding_side=padding_side
+    )
+    if fast_result is not None:
+        return fast_result
+
     tensor_sequences = convert_to_list_of_tensors(sequences)
 
     try:
