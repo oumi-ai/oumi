@@ -23,10 +23,14 @@ import pytest
 
 from oumi.core.configs.analyze_config import AnalyzeConfig
 from oumi.core.datasets import BaseMapDataset
+from oumi.core.types.conversation import ContentItem, Conversation, Message, Role, Type
 from oumi.datasets import TextSftJsonLinesDataset, VLJsonlinesDataset
 from oumi.utils.analysis_utils import (
     compute_statistics,
+    conversation_to_dataframes,
+    convert_dataset_to_dataframes,
     load_dataset_from_config,
+    render_conversation_as_text,
 )
 
 
@@ -470,3 +474,171 @@ def test_compute_statistics_multiple_values_with_precision():
         "median": 3.3,
     }
     assert result == expected
+
+
+class _StubConversationDataset:
+    def __init__(self, conversations: list[Conversation]):
+        self._conversations = conversations
+
+    def conversation(self, idx: int) -> Conversation:
+        return self._conversations[idx]
+
+
+def _reference_convert_via_concat(
+    dataset: _StubConversationDataset, items_to_analyze: int
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    conv_dfs = []
+    msg_dfs = []
+    for idx in range(items_to_analyze):
+        conv = dataset.conversation(idx)
+        conv_id = conv.conversation_id or str(idx)
+        cdf, mdf = conversation_to_dataframes(conv, conv_id, idx)
+        if not cdf.empty:
+            conv_dfs.append(cdf)
+        if not mdf.empty:
+            msg_dfs.append(mdf)
+    return (
+        pd.concat(conv_dfs, ignore_index=True) if conv_dfs else pd.DataFrame(),
+        pd.concat(msg_dfs, ignore_index=True) if msg_dfs else pd.DataFrame(),
+    )
+
+
+def test_convert_dataset_to_dataframes_matches_concat_and_skips_pd_concat():
+    """Verify columnar conversion matches per-item concat without calling pd.concat."""
+    conversations = [
+        Conversation(
+            conversation_id="conv_a",
+            messages=[
+                Message(id="m0", role=Role.SYSTEM, content="System prompt."),
+                Message(role=Role.USER, content="Hello!"),
+                Message(id="m2", role=Role.ASSISTANT, content="Hi there."),
+            ],
+        ),
+        Conversation(
+            conversation_id=None,
+            messages=[
+                Message(role=Role.USER, content="No conv id."),
+                Message(role=Role.ASSISTANT, content="Handled with index."),
+            ],
+        ),
+        Conversation(conversation_id="empty_conv", messages=[]),
+        Conversation(
+            conversation_id="conv_mm",
+            messages=[
+                Message(
+                    role=Role.USER,
+                    content=[
+                        ContentItem(type=Type.IMAGE_PATH, content="/tmp/sample.png"),
+                        ContentItem(type=Type.TEXT, content="What is shown?"),
+                    ],
+                ),
+                Message(role=Role.ASSISTANT, content="A sample image."),
+            ],
+        ),
+    ]
+    dataset = _StubConversationDataset(conversations)
+    expected_conv_df, expected_msg_df = _reference_convert_via_concat(
+        dataset, len(conversations)
+    )
+
+    with patch("oumi.utils.analysis_utils.pd.concat") as mock_concat:
+        conv_df, msg_df = convert_dataset_to_dataframes(
+            dataset, items_to_analyze=len(conversations), dataset_name="test"
+        )
+        mock_concat.assert_not_called()
+
+    pd.testing.assert_frame_equal(conv_df, expected_conv_df)
+    pd.testing.assert_frame_equal(msg_df, expected_msg_df)
+
+
+def test_convert_dataset_to_dataframes_flattens_multimodal_content_once():
+    """Verify non-string message text is flattened once per message."""
+    flatten_calls = 0
+    original_flatten = Message.compute_flattened_text_content
+
+    def _counting_flatten(self: Message) -> str:
+        nonlocal flatten_calls
+        flatten_calls += 1
+        return original_flatten(self)
+
+    conversations = [
+        Conversation(
+            conversation_id="mm_0",
+            messages=[
+                Message(
+                    role=Role.USER,
+                    content=[
+                        ContentItem(type=Type.TEXT, content="Part one."),
+                        ContentItem(
+                            type=Type.IMAGE_BINARY, binary=b"\x89PNG\r\n\x1a\n"
+                        ),
+                    ],
+                ),
+                Message(
+                    role=Role.ASSISTANT,
+                    content=[ContentItem(type=Type.TEXT, content="Part two.")],
+                ),
+            ],
+        )
+    ]
+    dataset = _StubConversationDataset(conversations)
+
+    with patch.object(Message, "compute_flattened_text_content", _counting_flatten):
+        conv_df, msg_df = convert_dataset_to_dataframes(
+            dataset, items_to_analyze=1, dataset_name="mm"
+        )
+
+    assert flatten_calls == 2
+    assert conv_df.loc[0, "conversation_text_content"] == render_conversation_as_text(
+        conversations[0]
+    )
+    assert msg_df.loc[0, "text_content"] == original_flatten(
+        conversations[0].messages[0]
+    )
+    assert msg_df.loc[1, "text_content"] == original_flatten(
+        conversations[0].messages[1]
+    )
+
+
+def test_convert_dataset_to_dataframes_empty_and_zero_items():
+    """Verify empty conversations and zero-item conversions return empty DataFrames."""
+    empty_only = _StubConversationDataset(
+        [Conversation(conversation_id="c0", messages=[])]
+    )
+    conv_df, msg_df = convert_dataset_to_dataframes(
+        empty_only, items_to_analyze=1, dataset_name="empty"
+    )
+    expected_conv_df, expected_msg_df = _reference_convert_via_concat(empty_only, 1)
+    pd.testing.assert_frame_equal(conv_df, expected_conv_df)
+    pd.testing.assert_frame_equal(msg_df, expected_msg_df)
+    assert len(conv_df) == 1
+    assert msg_df.empty
+
+    zero_conv_df, zero_msg_df = convert_dataset_to_dataframes(
+        empty_only, items_to_analyze=0, dataset_name="zero"
+    )
+    assert zero_conv_df.empty
+    assert zero_msg_df.empty
+
+
+def test_conversation_to_dataframes_single_pass_matches_render():
+    """Verify conversation_to_dataframes matches rendered and per-message text."""
+    conv = Conversation(
+        conversation_id="c1",
+        messages=[
+            Message(role=Role.USER, content="Hi"),
+            Message(
+                role=Role.ASSISTANT,
+                content=[
+                    ContentItem(type=Type.TEXT, content="Hello "),
+                    ContentItem(type=Type.TEXT, content="world"),
+                ],
+            ),
+        ],
+    )
+    conv_df, msg_df = conversation_to_dataframes(conv, "c1", 7)
+    assert conv_df.loc[0, "conversation_text_content"] == render_conversation_as_text(
+        conv
+    )
+    assert msg_df["text_content"].tolist() == ["Hi", "Hello  world"]
+    assert msg_df["message_id"].tolist() == ["msg_0", "msg_1"]
