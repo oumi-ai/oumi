@@ -1309,3 +1309,56 @@ def test_chat_templates_render_the_same_with_a_provider_payload(template_name):
         assert render(_tool_conversation(with_payload=True), tool_form) == render(
             _tool_conversation(with_payload=False), tool_form
         )
+
+
+@pytest.mark.parametrize("image_type", [Type.IMAGE_PATH, Type.IMAGE_URL])
+def test_remove_excessive_images_preserves_surviving_image_item(image_type: Type):
+    """A single surviving IMAGE_PATH or IMAGE_URL must stay a ContentItem list,
+    not collapse into a plain text string."""
+    img1 = ContentItem(type=image_type, content="/tmp/first.png")
+    img2 = ContentItem(type=image_type, content="/tmp/second.png")
+    msg = Message(
+        role=Role.USER,
+        content=[ContentItem(type=Type.TEXT, content="hi"), img1, img2],
+    )
+
+    [out] = remove_excessive_images([msg], max_images=1)
+    assert isinstance(out.content, list)
+    assert out.content == [
+        ContentItem(type=Type.TEXT, content="hi"),
+        img1,
+    ]
+
+    # Even when the only remaining item after filtering is an image item
+    # (e.g. a message starting with two images and keeping one), it must remain
+    # a ContentItem list rather than turning into a primitive string.
+    img_only_msg = Message(role=Role.USER, content=[img1, img2])
+    [out_img_only] = remove_excessive_images([img_only_msg], max_images=1)
+    assert isinstance(out_img_only.content, list)
+    assert out_img_only.content == [img1]
+
+
+def test_remove_excessive_images_from_conversation_preserves_tools():
+    """remove_excessive_images_from_conversation must preserve conversation.tools."""
+    img = ContentItem(type=Type.IMAGE_URL, content="https://oumi.ai/pic.png")
+    tools = canonical_tool_conversation().tools
+    conv = Conversation(
+        conversation_id="mm_tools",
+        messages=[
+            Message(
+                role=Role.USER,
+                content=[ContentItem(type=Type.TEXT, content="Check this"), img],
+            )
+        ],
+        metadata={"source": "unit"},
+        tools=tools,
+    )
+
+    for max_images in (-1, 1, 0):
+        out = remove_excessive_images_from_conversation(conv, max_images=max_images)
+        assert out.tools == conv.tools
+        assert out.conversation_id == "mm_tools"
+        assert out.metadata == {"source": "unit"}
+    assert remove_excessive_images_from_conversation(conv, max_images=0).messages == [
+        Message(role=Role.USER, content="Check this")
+    ]

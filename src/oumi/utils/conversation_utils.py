@@ -134,6 +134,11 @@ _JSON_DICT_KEY_TYPE: str = "type"
 _JSON_DICT_KEY_TEXT: str = "text"
 _JSON_DICT_KEY_IMAGE_URL: str = "image_url"
 _JSON_DICT_KEY_URL: str = "url"
+_TEXT_TYPE_VALUE: str = Type.TEXT.value
+_IMAGE_URL_TYPE_VALUE: str = Type.IMAGE_URL.value
+_IMAGE_TYPES: frozenset[Type] = frozenset(
+    (Type.IMAGE_BINARY, Type.IMAGE_URL, Type.IMAGE_PATH)
+)
 
 
 def convert_message_content_item_to_json_dict(
@@ -147,29 +152,32 @@ def convert_message_content_item_to_json_dict(
     Returns:
         Dict[str, Any]: The content for the message.
     """
-    if item.type == Type.TEXT:
+    item_type = item.type
+    if item_type == Type.TEXT:
         return {
-            _JSON_DICT_KEY_TYPE: Type.TEXT.value,
+            _JSON_DICT_KEY_TYPE: _TEXT_TYPE_VALUE,
             _JSON_DICT_KEY_TEXT: (item.content or ""),
         }
-    elif not item.is_image():
-        raise ValueError(f"Unsupported message type: {item.type}")
+    if item_type not in _IMAGE_TYPES:
+        raise ValueError(f"Unsupported message type: {item_type}")
 
-    if not item.binary and item.type != Type.IMAGE_URL:
+    binary = item.binary
+    if not binary and item_type != Type.IMAGE_URL:
         item = load_image_bytes_to_content_item(item)
+        binary = item.binary
 
-    if item.binary:
-        b64_image = base64encode_content_item_image_bytes(item, add_mime_prefix=True)
+    if binary:
+        b64_image = "data:image/png;base64," + base64.b64encode(binary).decode("ascii")
         return {
-            _JSON_DICT_KEY_TYPE: Type.IMAGE_URL.value,
+            _JSON_DICT_KEY_TYPE: _IMAGE_URL_TYPE_VALUE,
             _JSON_DICT_KEY_IMAGE_URL: {_JSON_DICT_KEY_URL: b64_image},
         }
 
-    assert item.type == Type.IMAGE_URL, (
-        f"Unexpected message type: {item.type}. Must be a code bug."
+    assert item_type == Type.IMAGE_URL, (
+        f"Unexpected message type: {item_type}. Must be a code bug."
     )
     return {
-        _JSON_DICT_KEY_TYPE: Type.IMAGE_URL.value,
+        _JSON_DICT_KEY_TYPE: _IMAGE_URL_TYPE_VALUE,
         _JSON_DICT_KEY_IMAGE_URL: {_JSON_DICT_KEY_URL: item.content or ""},
     }
 
@@ -199,7 +207,12 @@ def convert_message_to_json_content_list(
     Returns:
         list[Dict[str, Any]]: The content for the message for all content items.
     """
-    return convert_content_items_to_json_list(message.content_items)
+    content = message.content
+    if isinstance(content, str):
+        return [{_JSON_DICT_KEY_TYPE: _TEXT_TYPE_VALUE, _JSON_DICT_KEY_TEXT: content}]
+    if isinstance(content, list):
+        return convert_content_items_to_json_list(content)
+    return []
 
 
 def convert_message_to_json_content(
@@ -214,13 +227,14 @@ def convert_message_to_json_content(
         The content for the message returned either as a single string,
         or as a list of content items.
     """
-    if isinstance(message.content, str):
-        return message.content
-    if message.content is None:
+    content = message.content
+    if isinstance(content, str):
+        return content
+    if content is None:
         return ""
 
-    assert isinstance(message.content, list)
-    return convert_content_items_to_json_list(message.content_items)
+    assert isinstance(content, list)
+    return convert_content_items_to_json_list(content)
 
 
 def _has_tool_metadata(message: Message) -> bool:
@@ -319,20 +333,22 @@ def create_list_of_message_json_dicts(
         group_size = end_idx - idx
         if group_size == 1:
             msg = messages[idx]
-            if msg.contains_single_text_content_item_only():
-                # Common case: text-only message; emit a primitive string.
-                item["content"] = msg.text_content_items[0].content
-            elif msg.content is None:
-                # Assistant message that only carries tool_calls; OpenAI wire
-                # format uses null content here.
+            content = msg.content
+            if isinstance(content, str):
+                # Common case: text-only message; emit a primitive string directly.
+                item["content"] = content
+            elif content is None:
+                # Assistant message that only carries tool_calls; wire format
+                # uses null content here.
                 item["content"] = None
+            elif len(content) == 1 and content[0].type == Type.TEXT:
+                item["content"] = content[0].content or ""
             else:
-                item["content"] = convert_message_to_json_content_list(msg)
+                item["content"] = convert_content_items_to_json_list(content)
             if msg.tool_calls is not None:
-                # Pydantic ToolCall → OpenAI-format dict so downstream
-                # consumers (vLLM, chat templates) get plain JSON-serializable
-                # dicts. `exclude_none` keeps the wire format minimal and
-                # matches the user's original input shape.
+                # Convert structured tool calls into plain JSON-serializable dicts.
+                # `exclude_none` keeps the wire format minimal and matches the
+                # user's original input shape.
                 item["tool_calls"] = [
                     tc.model_dump(mode="json", exclude_none=True)
                     for tc in msg.tool_calls
@@ -343,7 +359,17 @@ def create_list_of_message_json_dicts(
             # Multi-message group: pack content items into a single list.
             content_list = []
             for j in range(idx, end_idx):
-                content_list.extend(convert_message_to_json_content_list(messages[j]))
+                msg_j = messages[j]
+                content_j = msg_j.content
+                if isinstance(content_j, str):
+                    content_list.append(
+                        {
+                            _JSON_DICT_KEY_TYPE: _TEXT_TYPE_VALUE,
+                            _JSON_DICT_KEY_TEXT: content_j,
+                        }
+                    )
+                elif isinstance(content_j, list):
+                    content_list.extend(convert_content_items_to_json_list(content_j))
             item["content"] = content_list
 
         idx = end_idx
@@ -445,28 +471,53 @@ def remove_excessive_images(
 
     total_images = 0
     result: list[Message] = []
+    image_types = _IMAGE_TYPES
     for message in messages:
-        num_images = message.count_content_items().image_items
-        images_to_keep = (
-            min(num_images, max_images - total_images)
-            if total_images < max_images
-            else 0
-        )
-        total_images += num_images
-        if images_to_keep == num_images:
+        content = message.content
+        if not isinstance(content, list):
             result.append(message)
             continue
-        assert num_images > 0
-        assert isinstance(message.content, list)
+
+        remaining_budget = max_images - total_images
+        if remaining_budget <= 0:
+            has_image = False
+            for item in content:
+                if item.type in image_types:
+                    has_image = True
+                    break
+            if not has_image:
+                result.append(message)
+                continue
+            images_to_keep = 0
+            total_images += 1
+        else:
+            num_images = 0
+            for item in content:
+                if item.type in image_types:
+                    num_images += 1
+                    if total_images + num_images > max_images:
+                        break
+            if num_images == 0:
+                result.append(message)
+                continue
+            images_to_keep = min(num_images, remaining_budget)
+            total_images += num_images
+            if images_to_keep == num_images:
+                result.append(message)
+                continue
 
         filtered_items: list[ContentItem] = []
-        for item in message.content:
-            if item.is_image():
+        for item in content:
+            if item.type in image_types:
                 if images_to_keep <= 0:
                     continue
                 images_to_keep -= 1
             filtered_items.append(item)
-        if len(filtered_items) == 1 and isinstance(filtered_items[0].content, str):
+        if (
+            len(filtered_items) == 1
+            and filtered_items[0].type == Type.TEXT
+            and isinstance(filtered_items[0].content, str)
+        ):
             new_content: str | list[ContentItem] = filtered_items[0].content
         else:
             new_content = filtered_items
@@ -496,11 +547,7 @@ def remove_excessive_images_from_conversation(
         )
     else:
         filtered_messages = conversation.messages
-    return Conversation(
-        conversation_id=conversation.conversation_id,
-        messages=filtered_messages,
-        metadata=conversation.metadata,
-    )
+    return conversation.model_copy(update={"messages": filtered_messages})
 
 
 def truncate_text_in_content_items(
@@ -535,15 +582,19 @@ def truncate_text_in_content_items(
             f"Invalid truncation_side: '{truncation_side}'. Expected 'left' or 'right'."
         )
 
-    result = [m for m in messages]  # shallow copy
+    result = list(messages)  # shallow copy
 
     text_pieces: list[str] = []
-    for msg_idx, message in enumerate(result):
-        for item_idx, item in enumerate(message.content_items):
-            if item.is_text():
-                text_pieces.append(item.content or "")
+    for message in result:
+        content = message.content
+        if isinstance(content, str):
+            text_pieces.append(content)
+        elif isinstance(content, list):
+            for item in content:
+                if item.type == Type.TEXT:
+                    text_pieces.append(item.content or "")
 
-    if len(text_pieces) == 0:
+    if not text_pieces:
         return result
 
     truncated_texts = truncate_text_pieces_to_max_tokens_limit(
@@ -556,33 +607,44 @@ def truncate_text_in_content_items(
 
     idx = 0
     for msg_idx, message in enumerate(result):
-        message_truncated = False
-        items: list[ContentItem] = []
-        for item_idx, item in enumerate(message.content_items):
-            if item.is_text():
-                items.append(
-                    ContentItem(
-                        content=truncated_texts[idx],
-                        type=item.type,
-                    )
-                )
-                original_text = item.content or ""
-                if truncated_texts[idx] != original_text:
-                    message_truncated = True
-                idx += 1
-            else:
-                items.append(item)
+        content = message.content
+        if isinstance(content, str):
+            new_text = truncated_texts[idx]
+            idx += 1
+            if new_text != content:
+                result[msg_idx] = message.model_copy(update={"content": new_text})
+        elif isinstance(content, list):
+            has_text = False
+            message_truncated = False
+            scan_idx = idx
+            for item in content:
+                if item.type == Type.TEXT:
+                    has_text = True
+                    if truncated_texts[scan_idx] != (item.content or ""):
+                        message_truncated = True
+                    scan_idx += 1
 
-        if message_truncated:
-            if (
-                len(items) == 1
-                and items[0].is_text()
-                and isinstance(messages[msg_idx].content, str)
-            ):
-                assert isinstance(items[0].content, str)
-                new_content: str | list[ContentItem] = items[0].content
-            else:
-                new_content = items
+            if not has_text:
+                continue
+
+            if not message_truncated:
+                idx = scan_idx
+                continue
+
+            items: list[ContentItem] = []
+            for item in content:
+                if item.type == Type.TEXT:
+                    items.append(
+                        ContentItem(
+                            content=truncated_texts[idx],
+                            type=item.type,
+                        )
+                    )
+                    idx += 1
+                else:
+                    items.append(item)
+
+            new_content: str | list[ContentItem] = items
             result[msg_idx] = message.model_copy(update={"content": new_content})
 
     return result

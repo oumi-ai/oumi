@@ -1511,6 +1511,48 @@ def test_message_get_dict_accessor():
     assert message.get("model_dump", "x") == "x"
 
 
+def test_message_helpers_tool_only_none_and_empty_list():
+    """Content helpers handle tool-only (content=None) and empty list messages."""
+    tool_only = Message(role=Role.ASSISTANT, content=None, tool_calls=[_TOOL_CALL])
+    assert tool_only.count_content_items() == ContentItemCounts(
+        total_items=0, text_items=0, image_items=0
+    )
+    assert not tool_only.contains_text()
+    assert not tool_only.contains_images()
+    assert not tool_only.contains_text_content_items_only()
+    assert not tool_only.contains_image_content_items_only()
+    assert not tool_only.contains_single_text_content_item_only()
+    assert not tool_only.contains_single_image_content_item_only()
+    assert tool_only.content_items == []
+    assert tool_only.text_content_items == []
+    assert tool_only.image_content_items == []
+    assert tool_only.compute_flattened_text_content() == ""
+    assert repr(tool_only) == "ASSISTANT: "
+
+    empty_list = Message(role=Role.USER, content=[])
+    assert empty_list.count_content_items() == ContentItemCounts(
+        total_items=0, text_items=0, image_items=0
+    )
+    assert not empty_list.contains_text()
+    assert not empty_list.contains_images()
+    assert not empty_list.contains_text_content_items_only()
+    assert not empty_list.contains_image_content_items_only()
+    assert not empty_list.contains_single_text_content_item_only()
+    assert not empty_list.contains_single_image_content_item_only()
+    assert empty_list.content_items == []
+    assert empty_list.compute_flattened_text_content() == ""
+    assert repr(empty_list) == "USER: "
+
+
+def test_first_and_last_message_empty_conversation():
+    """first_message and last_message return None on an empty conversation."""
+    conv = Conversation(messages=[])
+    assert conv.first_message() is None
+    assert conv.last_message() is None
+    assert conv.first_message(Role.USER) is None
+    assert conv.last_message(Role.ASSISTANT) is None
+
+
 def test_message_get_supports_gemma4_chat_template_pattern():
     """Regression for OPE-1861: Gemma 4's chat template reads message fields via
     ``.get()``, so Message must support that access pattern."""
