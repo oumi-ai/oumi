@@ -2637,6 +2637,83 @@ async def test_batch_results_partial_failure_retries():
         assert failed_convs[0].messages[0].content == "Q1"
 
 
+@pytest.mark.parametrize("status", ["expired", "cancelled"])
+def test_batch_results_partial_keeps_results_of_unfinished_batch(status):
+    """Requests that finished before the batch expired or was cancelled are kept."""
+    with aioresponses() as m:
+        m.get(
+            f"{_TARGET_SERVER_BASE}/v1/batches/batch-123",
+            status=200,
+            payload=_make_batch_status_payload(
+                total=3,
+                completed=1,
+                failed=1,
+                error_file_id="file-error-123",
+                status=status,
+            ),
+        )
+        m.get(
+            f"{_TARGET_SERVER_BASE}/v1/files/file-output-123/content",
+            status=200,
+            body=_make_batch_result_line("request-0", "Response 0"),
+        )
+        m.get(
+            f"{_TARGET_SERVER_BASE}/v1/files/file-error-123/content",
+            status=200,
+            body='{"custom_id": "request-1", "error": {"message": "not run in time"}}',
+        )
+
+        result = _make_engine().get_batch_results_partial(
+            "batch-123", _make_conversations("Q0", "Q1", "Q2")
+        )
+
+    assert [(i, c.messages[-1].content) for i, c in result.successful] == [
+        (0, "Response 0")
+    ]
+    assert result.failed_indices == [1, 2]
+    assert result.error_messages[1] == "not run in time"
+
+
+@pytest.mark.parametrize(
+    ("status", "output_file_id"),
+    [("expired", None), ("cancelled", None), ("failed", "file-output-123")],
+)
+def test_batch_results_partial_raises_without_usable_results(status, output_file_id):
+    with aioresponses() as m:
+        m.get(
+            f"{_TARGET_SERVER_BASE}/v1/batches/batch-123",
+            status=200,
+            payload=_make_batch_status_payload(
+                total=1,
+                completed=0,
+                failed=1,
+                output_file_id=output_file_id,
+                status=status,
+            ),
+        )
+        with pytest.raises(RuntimeError, match=f"unrecoverably {status}"):
+            _make_engine().get_batch_results_partial(
+                "batch-123", _make_conversations("Q0")
+            )
+
+
+@pytest.mark.parametrize("status", ["expired", "cancelled"])
+def test_get_batch_results_does_not_retry_unfinished_batch_online(status):
+    with aioresponses() as m:
+        m.get(
+            f"{_TARGET_SERVER_BASE}/v1/batches/batch-123",
+            status=200,
+            payload=_make_batch_status_payload(
+                total=2, completed=1, failed=0, status=status
+            ),
+        )
+        engine = _make_engine()
+        with patch.object(engine, "generate", new_callable=AsyncMock) as mock_generate:
+            with pytest.raises(RuntimeError, match=f"unrecoverably {status}"):
+                engine.get_batch_results("batch-123", _make_conversations("Q0", "Q1"))
+        mock_generate.assert_not_called()
+
+
 @pytest.mark.asyncio
 async def test_batch_results_error_in_response_body():
     """Test error parsing when top-level error null and detail is in response.body."""

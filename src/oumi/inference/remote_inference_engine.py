@@ -1645,7 +1645,11 @@ class RemoteInferenceEngine(BaseInferenceEngine):
                 EXPIRED, CANCELLED), not in a terminal state, or if retry of
                 failed requests also fails.
         """
-        batch_result = await self._get_batch_results_partial(batch_id, conversations)
+        # Don't retry what an expired or cancelled batch left undone: online requests
+        # cost more, and a cancelled batch was stopped on purpose.
+        batch_result = await self._get_batch_results_partial(
+            batch_id, conversations, require_completed=True
+        )
 
         # Build results in original order
         results: list[Conversation | None] = [None] * len(conversations)
@@ -1678,6 +1682,9 @@ class RemoteInferenceEngine(BaseInferenceEngine):
     ) -> BatchResult:
         """Gets the results of a completed batch job, tolerating partial failures.
 
+        An expired or cancelled batch returns the requests that finished in time. The
+        rest are reported as failed.
+
         Args:
             batch_id: The batch job ID
             conversations: Original conversations used to create the batch
@@ -1686,8 +1693,8 @@ class RemoteInferenceEngine(BaseInferenceEngine):
             BatchResult with successful conversations and failure details
 
         Raises:
-            RuntimeError: If the batch is not in a terminal state, or if the
-                batch status is FAILED/EXPIRED/CANCELLED (unrecoverable)
+            RuntimeError: If the batch is not in a terminal state, if it is FAILED, or
+                if it is EXPIRED/CANCELLED and has no results
         """
         return self._run_coroutine(
             self._get_batch_results_partial(batch_id, conversations)
@@ -1697,22 +1704,25 @@ class RemoteInferenceEngine(BaseInferenceEngine):
         self,
         batch_id: str,
         conversations: list[Conversation],
+        require_completed: bool = False,
     ) -> BatchResult:
         """Gets partial results of a completed batch job.
 
-        If batch status is FAILED/EXPIRED/CANCELLED, raises (unrecoverable).
-        If status is COMPLETED (even with errors), parses output and error files
-        to separate successes from failures.
+        Parses the output and error files to separate successes from failures. An
+        EXPIRED/CANCELLED batch has an output file if any of its requests finished.
 
         Args:
             batch_id: ID of the batch job
             conversations: Original conversations used to create the batch
+            require_completed: Whether to raise for every EXPIRED/CANCELLED batch,
+                including one that has results
 
         Returns:
             BatchResult with successful and failed items
 
         Raises:
-            RuntimeError: If the batch is not terminal or is unrecoverably failed
+            RuntimeError: If the batch is not terminal, is FAILED, or is
+                EXPIRED/CANCELLED without results to return
         """
         batch_info = await self._get_batch_status(batch_id)
 
@@ -1721,10 +1731,12 @@ class RemoteInferenceEngine(BaseInferenceEngine):
                 f"Batch is not in terminal state. Status: {batch_info.status}"
             )
 
-        if batch_info.status in (
-            BatchStatus.FAILED,
+        stopped_early = batch_info.status in (
             BatchStatus.EXPIRED,
             BatchStatus.CANCELLED,
+        )
+        if batch_info.status == BatchStatus.FAILED or (
+            stopped_early and (require_completed or not batch_info.output_file_id)
         ):
             raise RuntimeError(
                 f"Batch is unrecoverably {batch_info.status.value}: "
