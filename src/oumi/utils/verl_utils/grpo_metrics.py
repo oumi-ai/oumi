@@ -14,14 +14,16 @@
 
 """Oumi-provided reward-group metrics for the VERL GRPO trainer."""
 
+import array
 import inspect
 import math
-from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from functools import wraps
 from importlib import import_module
 from typing import Any, cast
 
+import numpy as np
+import pandas as pd
 import torch
 
 from oumi.utils.logging import logger
@@ -45,6 +47,102 @@ def _validate_low_std_threshold(low_std_threshold: float) -> float:
     if threshold < 0:
         raise ValueError("low_std_threshold must be non-negative.")
     return threshold
+
+
+def _encode_group_ids_python(
+    uids: Iterable[Any],
+) -> tuple[np.ndarray[Any, np.dtype[np.intp]], int]:
+    """Map arbitrary hashable Python UIDs to dense 0..G-1 group indices."""
+    uid_to_id: dict[Any, int] = {}
+    group_ids = array.array("q")
+    append_id = group_ids.append
+    get_id = uid_to_id.get
+    next_id = 0
+    for uid in uids:
+        gid = get_id(uid)
+        if gid is None:
+            gid = next_id
+            uid_to_id[uid] = gid
+            next_id += 1
+        append_id(gid)
+    return np.frombuffer(group_ids, dtype=np.int64).astype(np.intp, copy=False), next_id
+
+
+def _compute_group_stds_cpu(
+    rewards_np: np.ndarray[Any, np.dtype[np.float32]],
+    uids: Any,
+) -> torch.Tensor:
+    """Compute per-group sample standard deviations (correction=1) on CPU."""
+    if isinstance(uids, torch.Tensor):
+        uids_arr: Any = uids.detach().cpu().numpy()
+    else:
+        uids_arr = uids
+
+    if isinstance(uids_arr, np.ndarray) and np.issubdtype(uids_arr.dtype, np.integer):
+        _, group_ids_np, counts_np = np.unique(
+            uids_arr, return_inverse=True, return_counts=True
+        )
+        num_groups = len(counts_np)
+        counts = counts_np
+    elif isinstance(uids_arr, (pd.Series, pd.Index)) or (
+        isinstance(uids_arr, np.ndarray) and uids_arr.dtype.kind in ("U", "S")
+    ):
+        group_ids_raw, uniques = pd.factorize(uids_arr, sort=False)
+        group_ids_np = np.asarray(group_ids_raw, dtype=np.intp)
+        num_groups = len(uniques)
+        counts = np.bincount(group_ids_np, minlength=num_groups)
+    else:
+        group_ids_np, num_groups = _encode_group_ids_python(uids_arr)
+        counts = np.bincount(group_ids_np, minlength=num_groups)
+
+    # Two-pass variance in float64 avoids catastrophic cancellation on shifted rewards
+    # and matches PyTorch's sample std (correction=1).
+    rewards_f64 = rewards_np.astype(np.float64, copy=False)
+    sums = np.bincount(group_ids_np, weights=rewards_f64, minlength=num_groups)
+    means = sums / counts
+    diffs = rewards_f64 - means[group_ids_np]
+    sum_sq = np.bincount(group_ids_np, weights=diffs * diffs, minlength=num_groups)
+    denom = np.maximum(counts - 1, 1)
+    stds_np = np.where(counts > 1, np.sqrt(sum_sq / denom), 0.0).astype(
+        np.float32, copy=False
+    )
+    return torch.from_numpy(stds_np)
+
+
+def _compute_group_stds_device(
+    rewards: torch.Tensor,
+    uids: Any,
+) -> torch.Tensor:
+    """Compute per-group sample standard deviations (correction=1) on tensor device."""
+    uid_list = uids.detach().cpu().tolist() if isinstance(uids, torch.Tensor) else uids
+    uid_to_id: dict[Any, int] = {}
+    group_ids_list: list[int] = []
+    append_id = group_ids_list.append
+    get_id = uid_to_id.get
+    next_id = 0
+    for uid in uid_list:
+        gid = get_id(uid)
+        if gid is None:
+            gid = next_id
+            uid_to_id[uid] = gid
+            next_id += 1
+        append_id(gid)
+
+    device = rewards.device
+    group_ids = torch.tensor(group_ids_list, dtype=torch.long, device=device)
+    rewards_f64 = rewards.detach().to(torch.float64)
+    counts = torch.bincount(group_ids, minlength=next_id).to(torch.float64)
+    sums = torch.zeros(next_id, dtype=torch.float64, device=device)
+    sums.scatter_add_(0, group_ids, rewards_f64)
+    means = sums / counts
+    diffs = rewards_f64 - means.index_select(0, group_ids)
+    sum_sq = torch.zeros(next_id, dtype=torch.float64, device=device)
+    sum_sq.scatter_add_(0, group_ids, diffs * diffs)
+    denom = (counts - 1.0).clamp(min=1.0)
+    stds = torch.where(
+        counts > 1.0, torch.sqrt(sum_sq / denom), torch.zeros_like(sum_sq)
+    )
+    return stds.to(torch.float32)
 
 
 def compute_grpo_reward_group_metrics(
@@ -80,21 +178,12 @@ def compute_grpo_reward_group_metrics(
             "The number of prompt UIDs must match the number of sequence rewards."
         )
 
-    rewards_by_uid: dict[Any, list[torch.Tensor]] = defaultdict(list)
-    for uid, reward in zip(uids, sequence_rewards, strict=True):
-        rewards_by_uid[uid].append(reward)
-
-    group_stds = []
     with torch.no_grad():
-        for rewards in rewards_by_uid.values():
-            if len(rewards) == 1:
-                group_stds.append(rewards[0].new_zeros(()))
-            else:
-                # Match verl's GRPO advantage normalization, which uses the sample
-                # standard deviation (PyTorch's default correction=1).
-                group_stds.append(torch.stack(rewards).std())
+        if sequence_rewards.device.type == "cpu":
+            stds = _compute_group_stds_cpu(sequence_rewards.detach().numpy(), uids)
+        else:
+            stds = _compute_group_stds_device(sequence_rewards, uids)
 
-        stds = torch.stack(group_stds)
         quantiles = torch.quantile(
             stds,
             torch.tensor([0.5, 0.9], device=stds.device, dtype=stds.dtype),
