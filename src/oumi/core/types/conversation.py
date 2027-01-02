@@ -116,6 +116,13 @@ class ContentItemCounts(NamedTuple):
     """The number of image content items in a message."""
 
 
+_IMAGE_TYPES: frozenset[Type] = frozenset(
+    (Type.IMAGE_BINARY, Type.IMAGE_URL, Type.IMAGE_PATH)
+)
+_SINGLE_TEXT_ITEM_COUNTS = ContentItemCounts(total_items=1, text_items=1, image_items=0)
+_EMPTY_ITEM_COUNTS = ContentItemCounts(total_items=0, text_items=0, image_items=0)
+
+
 class ContentItem(pydantic.BaseModel):
     """A sub-part of `Message.content`.
 
@@ -151,7 +158,7 @@ class ContentItem(pydantic.BaseModel):
 
     def is_image(self) -> bool:
         """Checks if the item contains an image."""
-        return self.type in (Type.IMAGE_BINARY, Type.IMAGE_URL, Type.IMAGE_PATH)
+        return self.type in _IMAGE_TYPES
 
     def is_text(self) -> bool:
         """Checks if the item contains text."""
@@ -382,14 +389,23 @@ class Message(pydantic.BaseModel):
 
     def count_content_items(self) -> ContentItemCounts:
         """Counts content items by type."""
-        total_items: int = 0
+        content = self.content
+        if isinstance(content, str):
+            return _SINGLE_TEXT_ITEM_COUNTS
+        if not isinstance(content, list):
+            return _EMPTY_ITEM_COUNTS
+
+        total_items = len(content)
+        if total_items == 0:
+            return _EMPTY_ITEM_COUNTS
+
         num_text_items: int = 0
         num_image_items: int = 0
-        for item in self._iter_all_content_items():
-            total_items += 1
-            if item.is_text():
+        for item in content:
+            item_type = item.type
+            if item_type == Type.TEXT:
                 num_text_items += 1
-            elif item.is_image():
+            elif item_type in _IMAGE_TYPES:
                 num_image_items += 1
 
         return ContentItemCounts(
@@ -400,72 +416,111 @@ class Message(pydantic.BaseModel):
 
     @property
     def content_items(self) -> list[ContentItem]:
-        """Returns a list of text content items."""
-        return [item for item in self._iter_all_content_items()]
+        """Returns a list of content items."""
+        content = self.content
+        if isinstance(content, str):
+            return [ContentItem(type=Type.TEXT, content=content)]
+        if isinstance(content, list):
+            return list(content)
+        return []
 
     @property
     def image_content_items(self) -> list[ContentItem]:
         """Returns a list of image content items."""
-        return [item for item in self._iter_content_items(return_images=True)]
+        content = self.content
+        if not isinstance(content, list):
+            return []
+        return [item for item in content if item.type in _IMAGE_TYPES]
 
     @property
     def text_content_items(self) -> list[ContentItem]:
         """Returns a list of text content items."""
-        return [item for item in self._iter_content_items(return_text=True)]
+        content = self.content
+        if isinstance(content, str):
+            return [ContentItem(type=Type.TEXT, content=content)]
+        if isinstance(content, list):
+            return [item for item in content if item.type == Type.TEXT]
+        return []
 
     def compute_flattened_text_content(self, separator=" ") -> str:
         """Joins contents of all text items."""
+        content = self.content
+        if isinstance(content, str):
+            return content
+        if not isinstance(content, list):
+            return ""
         return separator.join(
-            [(item.content or "") for item in self.text_content_items]
+            item.content or "" for item in content if item.type == Type.TEXT
         )
 
     def contains_images(self) -> bool:
         """Checks if the message contains at least one image."""
-        first_image = next(self._iter_content_items(return_images=True), None)
-        return first_image is not None
+        content = self.content
+        if not isinstance(content, list):
+            return False
+        return any(item.type in _IMAGE_TYPES for item in content)
 
     def contains_text(self) -> bool:
         """Checks if the message contains at least one text item."""
-        first_text = next(self._iter_content_items(return_text=True), None)
-        return first_text is not None
+        content = self.content
+        if isinstance(content, str):
+            return True
+        if not isinstance(content, list):
+            return False
+        return any(item.type == Type.TEXT for item in content)
 
     def contains_image_content_items_only(self) -> bool:
         """Checks if the message contains only image items.
 
         At least one image item is required.
         """
-        counts = self.count_content_items()
-        return counts.image_items > 0 and counts.image_items == counts.total_items
+        content = self.content
+        if not isinstance(content, list) or not content:
+            return False
+        return all(item.type in _IMAGE_TYPES for item in content)
 
     def contains_text_content_items_only(self) -> bool:
         """Checks if the message contains only text items.
 
         At least one text item is required.
         """
-        counts = self.count_content_items()
-        return counts.text_items > 0 and counts.text_items == counts.total_items
+        content = self.content
+        if isinstance(content, str):
+            return True
+        if not isinstance(content, list) or not content:
+            return False
+        return all(item.type == Type.TEXT for item in content)
 
     def contains_single_text_content_item_only(self) -> bool:
         """Checks if the message contains exactly 1 text item, and nothing else.
 
         These are the most common and simple messages, and may need special handling.
         """
-        counts = self.count_content_items()
-        return counts.text_items == 1 and counts.text_items == counts.total_items
+        content = self.content
+        if isinstance(content, str):
+            return True
+        if isinstance(content, list) and len(content) == 1:
+            return content[0].type == Type.TEXT
+        return False
 
     def contains_single_image_content_item_only(self) -> bool:
         """Checks if the message contains exactly 1 image item, and nothing else."""
-        counts = self.count_content_items()
-        return counts.image_items == 1 and counts.image_items == counts.total_items
+        content = self.content
+        if isinstance(content, list) and len(content) == 1:
+            return content[0].type in _IMAGE_TYPES
+        return False
 
     def __repr__(self) -> str:
         """Returns a string representation of the message."""
-        id_str = ""
-        if self.id:
-            id_str = f"{self.id} - "
-        return f"{id_str}{self.role.upper()}: " + " | ".join(
-            [repr(item) for item in self._iter_all_content_items()]
-        )
+        id_str = f"{self.id} - " if self.id else ""
+        content = self.content
+        if isinstance(content, str):
+            return f"{id_str}{self.role.upper()}: {content}"
+        if isinstance(content, list):
+            return f"{id_str}{self.role.upper()}: " + " | ".join(
+                repr(item) for item in content
+            )
+        return f"{id_str}{self.role.upper()}: "
 
 
 class Conversation(pydantic.BaseModel):
@@ -559,8 +614,11 @@ class Conversation(pydantic.BaseModel):
             Optional[Message]: The first message matching the criteria,
                 or None if no messages are found.
         """
-        messages = self.filter_messages(role=role)
-        return messages[0] if len(messages) > 0 else None
+        if role is None:
+            return self.messages[0] if self.messages else None
+        return next(
+            (message for message in self.messages if message.role == role), None
+        )
 
     def last_message(self, role: Role | None = None) -> Message | None:
         """Gets the last message in the conversation, optionally filtered by role.
@@ -573,8 +631,12 @@ class Conversation(pydantic.BaseModel):
             Optional[Message]: The last message matching the criteria,
                 or None if no messages are found.
         """
-        messages = self.filter_messages(role=role)
-        return messages[-1] if len(messages) > 0 else None
+        if role is None:
+            return self.messages[-1] if self.messages else None
+        return next(
+            (message for message in reversed(self.messages) if message.role == role),
+            None,
+        )
 
     def filter_messages(
         self,
@@ -594,15 +656,17 @@ class Conversation(pydantic.BaseModel):
         Returns:
             List[Message]: A list of all messages matching the criteria.
         """
+        if role is not None and filter_fn is not None:
+            return [
+                message
+                for message in self.messages
+                if message.role == role and filter_fn(message)
+            ]
         if role is not None:
-            messages = [message for message in self.messages if role == message.role]
-        else:
-            messages = self.messages
-
+            return [message for message in self.messages if message.role == role]
         if filter_fn is not None:
-            messages = [message for message in messages if filter_fn(message)]
-
-        return messages
+            return [message for message in self.messages if filter_fn(message)]
+        return self.messages
 
     def to_dict(self):
         """Converts the conversation to a dictionary."""
