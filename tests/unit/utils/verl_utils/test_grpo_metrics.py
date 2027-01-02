@@ -1,8 +1,11 @@
 import logging
 import math
+from collections import defaultdict
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import numpy as np
+import pandas as pd
 import pytest
 import torch
 
@@ -239,3 +242,126 @@ def test_install_patch_rejects_invalid_threshold_before_import(monkeypatch):
         install_verl_grpo_reward_group_metrics_patch(low_std_threshold=-1.0)
 
     import_mock.assert_not_called()
+
+
+def _reference_group_metrics(rewards_2d: torch.Tensor, uids) -> dict[str, float]:
+    sequence_rewards = rewards_2d.sum(dim=-1).float()
+    uid_values = uids.tolist() if isinstance(uids, torch.Tensor) else uids
+    grouped: dict[object, list[torch.Tensor]] = defaultdict(list)
+    for uid, reward in zip(uid_values, sequence_rewards, strict=True):
+        grouped[uid].append(reward)
+    stds = torch.stack(
+        [
+            torch.stack(vals).std() if len(vals) > 1 else vals[0].new_zeros(())
+            for vals in grouped.values()
+        ]
+    )
+    quantiles = torch.quantile(stds, torch.tensor([0.5, 0.9], dtype=stds.dtype))
+    zero_std = torch.isclose(stds, torch.zeros_like(stds), rtol=0.0, atol=1e-8)
+    return {
+        "grpo/frac_reward_zero_std": zero_std.float().mean().item(),
+        "grpo/frac_reward_low_std": ((stds <= 0.1) | zero_std).float().mean().item(),
+        "grpo/reward_group_std/mean": stds.mean().item(),
+        "grpo/reward_group_std/p50": quantiles[0].item(),
+        "grpo/reward_group_std/p90": quantiles[1].item(),
+    }
+
+
+@pytest.mark.parametrize(
+    "uid_kind",
+    [
+        "list_str",
+        "ndarray_str",
+        "ndarray_int",
+        "list_tuple",
+        "series_str",
+        "tensor_int",
+    ],
+)
+def test_compute_reward_group_metrics_matches_reference_across_uid_types(uid_kind):
+    rng = np.random.default_rng(123)
+    num_groups, group_size = 32, 6
+    n = num_groups * group_size
+    rewards_2d = torch.from_numpy(rng.uniform(0.0, 2.0, size=(n, 4)).astype(np.float32))
+    rewards_2d.requires_grad_(True)
+
+    base_uids = [f"prompt_{g}" for g in range(num_groups) for _ in range(group_size)]
+    perm = rng.permutation(n)
+    shuffled = [base_uids[i] for i in perm]
+    if uid_kind == "list_str":
+        uids = shuffled
+    elif uid_kind == "ndarray_str":
+        uids = np.array(shuffled)
+    elif uid_kind == "ndarray_int":
+        uids = np.array([int(s.split("_")[1]) for s in shuffled], dtype=np.int64)
+    elif uid_kind == "list_tuple":
+        uids = [(int(s.split("_")[1]), g % 3) for g, s in enumerate(shuffled)]
+    elif uid_kind == "series_str":
+        uids = pd.Series(shuffled)
+    else:
+        uids = torch.tensor([int(s.split("_")[1]) for s in shuffled], dtype=torch.long)
+
+    batch = SimpleNamespace(
+        batch={"token_level_rewards": rewards_2d},
+        non_tensor_batch={"uid": uids},
+    )
+    actual = compute_grpo_reward_group_metrics(batch, low_std_threshold=0.1)
+    expected = _reference_group_metrics(rewards_2d.detach(), uids)
+
+    for key, exp_val in expected.items():
+        assert actual[key] == pytest.approx(exp_val, rel=1e-5, abs=1e-6), key
+
+
+def test_compute_reward_group_metrics_large_offset_and_device_path_equivalence():
+    # Shifted rewards verify two-pass float64 variance avoids cancellation.
+    offset = 1e4
+    rewards_2d = torch.tensor(
+        [
+            [offset, 0.0],
+            [offset, 0.0],
+            [offset, 0.0],
+            [offset + 1.0, 0.0],
+            [offset + 1.0, 0.0],
+            [offset + 2.0, 0.0],
+            [offset + 5.0, 0.0],  # singleton group
+        ],
+        dtype=torch.float32,
+    )
+    uids = ["const", "spread", "const", "spread", "const", "spread", "single"]
+    batch = SimpleNamespace(
+        batch={"token_level_rewards": rewards_2d},
+        non_tensor_batch={"uid": uids},
+    )
+
+    cpu_metrics = compute_grpo_reward_group_metrics(batch, low_std_threshold=0.1)
+    expected = _reference_group_metrics(rewards_2d, uids)
+    for key, exp_val in expected.items():
+        assert cpu_metrics[key] == pytest.approx(exp_val, rel=1e-5, abs=1e-6), key
+
+    # Even at 1e6 where E[X^2] - E[X]^2 loses all precision, constant group stays 0.0
+    # and spread group [1e6+1, 1e6+1, 1e6+2] matches exact float64 std = 1/sqrt(3).
+    huge_offset = 1e6
+    huge_rewards = torch.tensor(
+        [
+            [huge_offset, 0.0],
+            [huge_offset, 0.0],
+            [huge_offset + 1.0, 0.0],
+            [huge_offset + 1.0, 0.0],
+            [huge_offset + 2.0, 0.0],
+        ],
+        dtype=torch.float32,
+    )
+    huge_stds = grpo_metrics._compute_group_stds_cpu(
+        huge_rewards.sum(dim=-1).numpy(),
+        ["const", "const", "spread", "spread", "spread"],
+    )
+    assert huge_stds[0].item() == 0.0
+    assert huge_stds[1].item() == pytest.approx(math.sqrt(1.0 / 3.0), rel=1e-5)
+
+    # Also directly exercise the device-side scatter_add_ path.
+    seq_rewards = rewards_2d.sum(dim=-1).float()
+    device_stds = grpo_metrics._compute_group_stds_device(seq_rewards, uids)
+    cpu_stds = grpo_metrics._compute_group_stds_cpu(seq_rewards.numpy(), uids)
+    torch.testing.assert_close(
+        device_stds.sort().values, cpu_stds.sort().values, rtol=1e-5, atol=1e-6
+    )
