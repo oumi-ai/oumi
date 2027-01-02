@@ -197,7 +197,6 @@ def restore_dynamo_limits():
         entries[name].default = default
 
 
-@pytest.mark.parametrize("adapter_trainable", [False, True])
 def test_train_keeps_a_trainable_adapter_instead_of_wrapping_it(
     mock_build_trainer,
     mock_build_dataset_mixture,
@@ -206,12 +205,11 @@ def test_train_keeps_a_trainable_adapter_instead_of_wrapping_it(
     mock_log_params,
     mock_configure_logger,
     base_training_config,
-    adapter_trainable,
 ):
     """A PEFT run continuing a loaded adapter must not stack a new one on it."""
     config = base_training_config
     config.model.adapter_model = "/adapters/sft"
-    config.model.adapter_trainable = adapter_trainable
+    config.model.adapter_trainable = True
     config.training.use_peft = True
     config.peft = PeftParams()
     mock_model = Mock()
@@ -222,7 +220,56 @@ def test_train_keeps_a_trainable_adapter_instead_of_wrapping_it(
     with patch("oumi.train.build_peft_model") as mock_build_peft_model:
         train(config)
 
-    assert mock_build_peft_model.called is (not adapter_trainable)
+    mock_build_model.assert_called_once()
+    mock_build_peft_model.assert_not_called()
+
+
+def test_train_rejects_a_frozen_adapter_with_use_peft(
+    mock_build_trainer,
+    mock_build_dataset_mixture,
+    mock_build_model,
+    mock_build_collator,
+    mock_log_params,
+    mock_configure_logger,
+    base_training_config,
+):
+    """Stacking a new adapter on a frozen one saves an adapter that has no effect."""
+    config = base_training_config
+    config.model.adapter_model = "/adapters/sft"
+    config.training.use_peft = True
+    mock_model = Mock()
+    mock_model.named_modules.return_value = []
+    mock_build_model.return_value = mock_model
+
+    with patch("oumi.train.build_peft_model") as mock_build_peft_model:
+        with pytest.raises(ValueError, match="adapter_trainable"):
+            train(config)
+
+    mock_build_model.assert_not_called()
+    mock_build_peft_model.assert_not_called()
+
+
+def test_train_wraps_the_base_model_with_use_peft(
+    mock_build_trainer,
+    mock_build_dataset_mixture,
+    mock_build_model,
+    mock_build_collator,
+    mock_log_params,
+    mock_configure_logger,
+    base_training_config,
+):
+    """Without a loaded adapter, a PEFT run still creates a new one."""
+    config = base_training_config
+    config.training.use_peft = True
+    mock_model = Mock()
+    mock_model.named_modules.return_value = []
+    mock_build_model.return_value = mock_model
+
+    with patch("oumi.train.build_peft_model") as mock_build_peft_model:
+        mock_build_peft_model.return_value = mock_model
+        train(config)
+
+    mock_build_peft_model.assert_called_once()
 
 
 def test_recompile_limit_unset_without_pad_to_multiple_of(
