@@ -492,3 +492,62 @@ def test_create_analyzer_from_config_uses_from_config():
     assert analyzer is not None
     assert isinstance(analyzer, LengthAnalyzer)
     assert analyzer.tokenizer is not None
+
+
+def test_analyze_batch_empty_list(tiktoken_tokenizer):
+    """analyze_batch([]) returns an empty list."""
+    analyzer = LengthAnalyzer(tokenizer=tiktoken_tokenizer)
+    assert analyzer.analyze_batch([]) == []
+
+
+def test_analyze_batch_matches_single_analyze(tiktoken_tokenizer):
+    """analyze_batch matches per-conversation analyze() on mixed conversations."""
+    from oumi.core.types.conversation import ContentItem, Type
+
+    conversations = [
+        Conversation(messages=[]),
+        Conversation(
+            conversation_id="c1",
+            messages=[
+                Message(role=Role.SYSTEM, content="Be concise."),
+                Message(role=Role.USER, content="Hello world!"),
+                Message(role=Role.ASSISTANT, content="Hi there, how can I help?"),
+                Message(role=Role.TOOL, content='{"ok": true}'),
+            ],
+        ),
+        Conversation(
+            conversation_id="c2",
+            messages=[
+                Message(
+                    role=Role.USER,
+                    content=[
+                        ContentItem(type=Type.IMAGE_URL, content="https://x/a.png"),
+                        ContentItem(type=Type.TEXT, content="Describe this picture"),
+                    ],
+                ),
+            ],
+        ),
+    ]
+
+    analyzer = LengthAnalyzer(tokenizer=tiktoken_tokenizer)
+    batched = analyzer.analyze_batch(conversations)
+    individual = [analyzer.analyze(c) for c in conversations]
+    assert batched == individual
+
+
+def test_analyze_batch_fast_hf_tokenizer_matches_single():
+    """Batched HuggingFace fast tokenizer matches per-conversation analyze()."""
+    analyzer = LengthAnalyzer.from_config({"tokenizer_name": "openai-community/gpt2"})
+    conversations = [
+        Conversation(messages=[]),
+        Conversation(
+            messages=[
+                Message(role=Role.USER, content=""),
+                Message(role=Role.USER, content="Count tokens in batch mode."),
+                Message(role=Role.ASSISTANT, content="Batch mode matches single mode."),
+            ]
+        ),
+    ]
+    batched = analyzer.analyze_batch(conversations)
+    individual = [analyzer.analyze(c) for c in conversations]
+    assert batched == individual

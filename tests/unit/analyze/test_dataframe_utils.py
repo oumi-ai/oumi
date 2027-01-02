@@ -494,5 +494,71 @@ def test_results_to_dict_mixed_results():
 def test_results_to_dict_empty():
     """Test with empty results."""
     output = results_to_dict({})
-
     assert output == {}
+
+
+def test_to_analysis_dataframe_short_results_padded_with_nan(
+    sample_conversations: list[Conversation],
+):
+    """Short analyzer result lists pad remaining conversation rows with NaN."""
+    convs = [
+        *sample_conversations,
+        Conversation(
+            conversation_id="conv3",
+            messages=[Message(role=Role.USER, content="Extra")],
+        ),
+    ]
+    results = {
+        "SimpleAnalyzer": [
+            SimpleMetrics(score=80, name="first"),
+            SimpleMetrics(score=90, name="second"),
+        ],
+    }
+
+    result_df = to_analysis_dataframe(convs, results)
+    assert len(result_df) == 3
+    assert result_df["simple__score"].iloc[0] == 80
+    assert result_df["simple__score"].iloc[1] == 90
+    assert pd.isna(result_df["simple__score"].iloc[2])
+    assert pd.isna(result_df["simple__name"].iloc[2])
+
+
+def test_to_analysis_dataframe_model_matches_cached_dict(
+    sample_conversations: list[Conversation],
+):
+    """Direct BaseModel extraction produces identical DataFrames to raw dict input."""
+    model_results = {
+        "SimpleAnalyzer": [
+            SimpleMetrics(score=80, name="a"),
+            SimpleMetrics(score=90, name="b"),
+        ],
+        "NestedAnalyzer": [
+            MetricsWithNested(stats={"min": 1, "max": 5}, label="x"),
+            MetricsWithNested(stats={"min": 2, "max": 6}, label="y"),
+        ],
+    }
+    dict_results = results_to_dict(model_results)
+
+    df_model = to_analysis_dataframe(sample_conversations, model_results)
+    df_dict = to_analysis_dataframe(sample_conversations, dict_results)
+    pd.testing.assert_frame_equal(df_model, df_dict)
+
+
+def test_to_message_dataframe_model_matches_cached_dict(
+    sample_conversations: list[Conversation],
+):
+    """Direct BaseModel extraction in to_message_dataframe matches cached dict input."""
+    model_results = {
+        "SimpleAnalyzer": [
+            MessageMetrics(char_count=10, word_count=2),
+            MessageMetrics(char_count=20, word_count=4),
+            MessageMetrics(char_count=30, word_count=6),
+            MessageMetrics(char_count=40, word_count=8),
+            MessageMetrics(char_count=50, word_count=10),
+        ],
+    }
+    dict_results = results_to_dict(model_results)
+
+    df_model = to_message_dataframe(sample_conversations, model_results)
+    df_dict = to_message_dataframe(sample_conversations, dict_results)
+    pd.testing.assert_frame_equal(df_model, df_dict)

@@ -762,3 +762,34 @@ def test_multiple_analyzers_same_type(sample_conversations: list[Conversation]):
     conv2_results = cast(list[SimpleMetrics], results["conv_analyzer_2"])
     assert conv1_results[0].value == 2  # 2 * 1
     assert conv2_results[0].value == 4  # 2 * 2
+
+
+def test_duplicate_explicit_analyzer_id_raises(sample_conversations):
+    """Duplicate explicit analyzer_id raises ValueError instead of dropping one."""
+    analyzer1 = SimpleConversationAnalyzer(multiplier=1)
+    analyzer1.analyzer_id = "shared_id"  # type: ignore[attr-defined]
+    analyzer2 = SimpleConversationAnalyzer(multiplier=2)
+    analyzer2.analyzer_id = "shared_id"  # type: ignore[attr-defined]
+
+    pipeline = AnalysisPipeline(analyzers=[analyzer1, analyzer2])
+    with pytest.raises(ValueError, match="Duplicate analyzer name 'shared_id'"):
+        pipeline.run(sample_conversations)
+
+
+def test_explicit_analyzer_id_blocks_auto_generated_collision(sample_conversations):
+    """Explicit analyzer_id reserves its name so auto-named analyzers deduplicate."""
+    explicit = SimpleConversationAnalyzer(multiplier=1)
+    explicit.analyzer_id = "SimpleConversationAnalyzer"  # type: ignore[attr-defined]
+    auto_named = SimpleConversationAnalyzer(multiplier=2)
+
+    pipeline = AnalysisPipeline(analyzers=[explicit, auto_named])
+    results = pipeline.run(sample_conversations)
+
+    assert "SimpleConversationAnalyzer" in results
+    assert "SimpleConversationAnalyzer_2" in results
+    assert (
+        cast(list[SimpleMetrics], results["SimpleConversationAnalyzer"])[0].value == 2
+    )
+    assert (
+        cast(list[SimpleMetrics], results["SimpleConversationAnalyzer_2"])[0].value == 4
+    )

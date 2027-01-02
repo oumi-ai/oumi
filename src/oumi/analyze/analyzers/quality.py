@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 from oumi.analyze.base import ConversationAnalyzer
 from oumi.core.registry import register_sample_analyzer
-from oumi.core.types.conversation import Conversation, Message, Role
+from oumi.core.types.conversation import ContentItem, Conversation, Message, Role, Type
 
 __all__ = ["DataQualityMetrics", "DataQualityAnalyzer"]
 
@@ -34,17 +34,32 @@ _INVALID_VALUE_PATTERNS = [
     (re.compile(r"\bNone\b"), "None"),
     (re.compile(r"\bundefined\b"), "undefined"),
 ]
+_INVALID_VALUE_PATTERN = re.compile(r"\b(NaN|nan|null|None|undefined)\b")
+_NUM_INVALID_PATTERNS = len(_INVALID_VALUE_PATTERNS)
+
+
+def _append_json_text(value: Any, parts: list[str]) -> None:
+    """Append non-null text tokens from a parsed JSON value into ``parts``."""
+    if value is None:
+        return
+    if isinstance(value, dict):
+        for k, v in value.items():
+            parts.append(str(k))
+            _append_json_text(v, parts)
+    elif isinstance(value, list):
+        for item in value:
+            _append_json_text(item, parts)
+    else:
+        parts.append(str(value))
 
 
 def _get_json_text(value: Any) -> str:
     """Returns the text of a parsed JSON value, leaving out nulls."""
     if value is None:
         return ""
-    if isinstance(value, dict):
-        return " ".join(f"{k} {_get_json_text(v)}" for k, v in value.items())
-    if isinstance(value, list):
-        return " ".join(_get_json_text(item) for item in value)
-    return str(value)
+    parts: list[str] = []
+    _append_json_text(value, parts)
+    return " ".join(parts)
 
 
 def _get_text_for_invalid_values(message: Message) -> str:
@@ -53,13 +68,28 @@ def _get_text_for_invalid_values(message: Message) -> str:
     Tool call arguments are JSON, where null is a valid value. It is left out, so that
     only values that were serialized as strings (e.g. "null") are found.
     """
-    content = message.model_copy(update={"tool_calls": None})
-    parts = [ConversationAnalyzer.get_text_content(content)]
-    for tool_call in message.tool_calls or []:
+    if not message.tool_calls:
+        return ConversationAnalyzer.get_text_content(message)
+
+    parts: list[str] = []
+    content = message.content
+    if isinstance(content, str):
+        parts.append(content)
+    elif isinstance(content, list):
+        for item in content:
+            if (
+                isinstance(item, ContentItem)
+                and item.type == Type.TEXT
+                and isinstance(item.content, str)
+            ):
+                parts.append(item.content)
+
+    for tool_call in message.tool_calls:
         arguments = tool_call.function.arguments
         try:
             # NaN is not valid JSON, but Python parses it. Keep it as text.
-            arguments = _get_json_text(json.loads(arguments, parse_constant=str))
+            parsed = json.loads(arguments, parse_constant=str)
+            arguments = _get_json_text(parsed)
         except json.JSONDecodeError:
             pass  # Search malformed JSON as is.
         parts.append(arguments)
@@ -161,42 +191,69 @@ class DataQualityAnalyzer(ConversationAnalyzer[DataQualityMetrics]):
         """
         messages = conversation.messages
 
-        # 1. Non-alternating turns check (ignoring system messages).
-        # Consecutive tool results are valid — an assistant step may issue
-        # parallel tool calls, each producing its own tool message — so
-        # tool->tool is exempt. Any other repeated role (user->user,
-        # assistant->assistant) is flagged.
-        roles = [m.role.value for m in messages]
-        non_system = [r for r in roles if r != Role.SYSTEM.value]
         has_non_alternating = False
-        for i in range(1, len(non_system)):
-            if non_system[i] == non_system[i - 1] != Role.TOOL.value:
-                has_non_alternating = True
-                break
-
-        # 2. No user message check
-        has_no_user = not any(m.role == Role.USER for m in messages)
-
-        # 3. System message not at position 0 check
-        has_system_not_at_start = any(m.role == Role.SYSTEM for m in messages[1:])
-
-        # 4. Empty turns check
-        def _text(m: Message) -> str:
-            return DataQualityAnalyzer.get_text_content(m)
-
-        empty_count = sum(1 for m in messages if not _text(m).strip())
-
-        # 5. Invalid serialized values check
+        has_user = False
+        has_system_not_at_start = False
+        empty_count = 0
         patterns_found: set[str] = set()
-        for message in messages:
-            content = _get_text_for_invalid_values(message)
-            for pattern, name in _INVALID_VALUE_PATTERNS:
-                if pattern.search(content):
-                    patterns_found.add(name)
+        prev_non_system_role: Role | None = None
+        search_invalid = _INVALID_VALUE_PATTERN.search
+        finditer_invalid = _INVALID_VALUE_PATTERN.finditer
+
+        for idx, message in enumerate(messages):
+            role = message.role
+            if role == Role.USER:
+                has_user = True
+            elif role == Role.SYSTEM and idx > 0:
+                has_system_not_at_start = True
+
+            if role != Role.SYSTEM:
+                if (
+                    prev_non_system_role is not None
+                    and role == prev_non_system_role
+                    and role != Role.TOOL
+                ):
+                    has_non_alternating = True
+                prev_non_system_role = role
+
+            content = message.content
+            if (
+                isinstance(content, str)
+                and not message.tool_calls
+                and len(patterns_found) < _NUM_INVALID_PATTERNS
+            ):
+                if not content.strip():
+                    empty_count += 1
+                match = search_invalid(content)
+                if match is not None:
+                    patterns_found.add(match.group(1))
+                    if len(patterns_found) < _NUM_INVALID_PATTERNS:
+                        for m in finditer_invalid(content):
+                            patterns_found.add(m.group(1))
+                            if len(patterns_found) == _NUM_INVALID_PATTERNS:
+                                break
+                continue
+
+            text = (
+                content
+                if isinstance(content, str) and not message.tool_calls
+                else _get_text_for_invalid_values(message)
+            )
+            if not text.strip():
+                empty_count += 1
+            if len(patterns_found) < _NUM_INVALID_PATTERNS:
+                match = search_invalid(text)
+                if match is not None:
+                    patterns_found.add(match.group(1))
+                    if len(patterns_found) < _NUM_INVALID_PATTERNS:
+                        for m in finditer_invalid(text):
+                            patterns_found.add(m.group(1))
+                            if len(patterns_found) == _NUM_INVALID_PATTERNS:
+                                break
 
         return DataQualityMetrics(
             has_non_alternating_turns=has_non_alternating,
-            has_no_user_message=has_no_user,
+            has_no_user_message=not has_user,
             has_system_message_not_at_start=has_system_not_at_start,
             has_empty_turns=empty_count > 0,
             empty_turn_count=empty_count,

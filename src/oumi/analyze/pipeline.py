@@ -332,6 +332,12 @@ class AnalysisPipeline:
         name_to_analyzer: dict[str, T] = {}
         for analyzer in analyzers:
             name = self._get_analyzer_name(analyzer)  # type: ignore[arg-type]
+            if name in name_to_analyzer:
+                raise ValueError(
+                    f"Duplicate analyzer name '{name}'. Provide unique "
+                    "`analyzer_id` values when configuring multiple analyzers "
+                    "with the same identifier."
+                )
             name_to_analyzer[name] = analyzer
 
         all_names = set(name_to_analyzer.keys())
@@ -387,6 +393,7 @@ class AnalysisPipeline:
         to avoid collisions with existing results.
         """
         if analyzer.analyzer_id is not None:
+            self._assigned_names.add(analyzer.analyzer_id)
             return analyzer.analyzer_id
 
         # Auto-generate from class name, deduplicating if needed
