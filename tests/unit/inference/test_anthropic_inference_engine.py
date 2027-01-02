@@ -751,6 +751,49 @@ async def test_batch_results_nested_error_structure(anthropic_engine):
     assert "max_tokens: 8096 > 8000" in result.error_messages[1]
 
 
+@pytest.mark.parametrize("result_type", ["expired", "canceled"])
+def test_batch_results_partial_keeps_results_of_unfinished_batch(
+    anthropic_engine, result_type
+):
+    """One expired or canceled request must not hide the ones that succeeded."""
+    counts = {"processing": 0, "succeeded": 1, "errored": 0, "canceled": 0}
+    batch = {
+        "id": "batch-123",
+        "processing_status": "ended",
+        "request_counts": {**counts, "expired": 0, result_type: 1},
+        "results_url": "https://example.com/results.jsonl",
+    }
+    succeeded = {"type": "succeeded", "message": {"content": [{"text": "A0"}]}}
+    results_jsonl = "\n".join(
+        [
+            json.dumps({"custom_id": "request-0", "result": succeeded}),
+            json.dumps({"custom_id": "request-1", "result": {"type": result_type}}),
+        ]
+    )
+    conversations = [_make_conversation("Q0"), _make_conversation("Q1")]
+
+    with (
+        patch.object(
+            anthropic_engine,
+            "_get_anthropic_batch_status",
+            new_callable=AsyncMock,
+            return_value=anthropic_engine._convert_anthropic_batch_to_batch_info(batch),
+        ),
+        patch.object(
+            anthropic_engine,
+            "_create_session",
+            side_effect=lambda: _mock_session_response(results_jsonl),
+        ),
+    ):
+        result = anthropic_engine.get_batch_results_partial("batch-123", conversations)
+        with pytest.raises(RuntimeError, match="failed for 1 items"):
+            anthropic_engine.get_batch_results("batch-123", conversations)
+
+    assert [(i, c.messages[-1].content) for i, c in result.successful] == [(0, "A0")]
+    assert result.failed_indices == [1]
+    assert result.error_messages[1] == f"Request {result_type} before it was processed"
+
+
 # FinishReason extraction tests
 class TestAnthropicExtractFinishReason:
     """Tests for AnthropicInferenceEngine._extract_finish_reason_from_response."""

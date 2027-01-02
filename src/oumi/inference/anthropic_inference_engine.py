@@ -895,6 +895,9 @@ class AnthropicInferenceEngine(RemoteInferenceEngine):
     ) -> BatchResult:
         """Gets partial results of a completed Anthropic batch job.
 
+        The results of a batch with errored, expired or cancelled requests still
+        include the requests that succeeded.
+
         Args:
             batch_id: ID of the batch job
             conversations: Original conversations used to create the batch
@@ -903,7 +906,7 @@ class AnthropicInferenceEngine(RemoteInferenceEngine):
             BatchResult with successful and failed items
 
         Raises:
-            RuntimeError: If the batch is not terminal or is unrecoverably failed
+            RuntimeError: If the batch is not terminal or has no results to download
         """
         batch_info = await self._get_anthropic_batch_status(batch_id)
 
@@ -912,20 +915,12 @@ class AnthropicInferenceEngine(RemoteInferenceEngine):
                 f"Batch is not in terminal state. Status: {batch_info.status}"
             )
 
-        if batch_info.status in (
-            BatchStatus.EXPIRED,
-            BatchStatus.CANCELLED,
-        ):
-            raise RuntimeError(
-                f"Batch is unrecoverably {batch_info.status.value}: "
-                f"error={batch_info.error}"
-            )
-
-        # FAILED batches may still have partial results (some rows succeeded).
-        if batch_info.status == BatchStatus.FAILED:
+        # The status only says that at least one request errored, expired or was
+        # cancelled. The others may have succeeded.
+        if batch_info.status != BatchStatus.COMPLETED:
             logger.warning(
-                f"Batch {batch_id} has FAILED status but attempting to "
-                f"retrieve partial results "
+                f"Batch {batch_id} has {batch_info.status.name} status but "
+                f"attempting to retrieve partial results "
                 f"(completed={batch_info.completed_requests}, "
                 f"failed={batch_info.failed_requests})"
             )
@@ -995,6 +990,9 @@ class AnthropicInferenceEngine(RemoteInferenceEngine):
                 except Exception as e:
                     failed_indices.append(idx)
                     error_messages[idx] = f"Failed to parse response: {e}"
+            elif result_type in ("expired", "canceled"):
+                failed_indices.append(idx)
+                error_messages[idx] = f"Request {result_type} before it was processed"
             else:
                 failed_indices.append(idx)
                 error_messages[idx] = f"Unexpected result type: {result_type}"

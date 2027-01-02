@@ -883,15 +883,15 @@ print(f"Status: {batch_info.status}")  # typically "cancelling" or "cancelled"
 
 ### Partial Batch Results
 
-When a batch fails, is cancelled, or finishes with some errored rows, you can still recover the successfully completed conversations using `get_batch_results_partial`:
+When a batch expires, is cancelled, or finishes with some errored rows, you can still recover the successfully completed conversations using `get_batch_results_partial`:
 
 ```python
 partial = engine.get_batch_results_partial(batch_id, conversations)
-print(f"Completed: {len(partial.conversations)}")
-print(f"Failed: {len(partial.failures)}")
+print(f"Completed: {len(partial.successful)}")
+print(f"Failed: {len(partial.failed_indices)}")
 
-for failure in partial.failures:
-    print(f"Row {failure.index}: {failure.error}")
+for index in partial.failed_indices:
+    print(f"Row {index}: {partial.error_messages[index]}")
 ```
 
 This returns a `BatchResult` containing successful conversations and a structured list of failures (with per-row error details), rather than raising on the first error. Combined with the partial-retry support in `RemoteInferenceEngine`, this lets you re-submit only the failed rows instead of re-running the whole batch.
