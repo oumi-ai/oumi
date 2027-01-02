@@ -20,6 +20,7 @@ from collections import Counter
 from contextlib import closing
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from oumi.core.registry import RegistryType, register
 from oumi.environments.database_executable_environment import (
@@ -40,7 +41,8 @@ _SQL_NOISE = re.compile(
     r"|'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"|`[^`]*`|\[[^\]]*\]",
     re.DOTALL,
 )
-_SQL_INNER_PARENS = re.compile(r"\([^()]*\)")
+_PAREN_TOKEN = re.compile(r"[()]")
+_SQL_URI_UNSAFE = re.compile(r"[?#% \t\n\r]")
 _ORDER_BY = re.compile(r"\border\s+by\b", re.IGNORECASE)
 _READ_ACTIONS = {
     sqlite3.SQLITE_FUNCTION,
@@ -51,11 +53,21 @@ _READ_ACTIONS = {
 _RowResult = list[tuple[Any, ...]] | Counter[tuple[Any, ...]]
 
 
+def _decode_surrogateescape(raw: bytes) -> str:
+    return raw.decode("utf-8", "surrogateescape")
+
+
 def _extract_sql(text: str) -> str:
     """Extract the model's final fenced or unfenced SQL statement."""
-    fences = _SQL_FENCE.findall(text)
-    if fences:
-        return fences[-1].strip()
+    if "```" in text:
+        first = _SQL_FENCE.search(text)
+        if first is not None:
+            last_group = first.group(1)
+            pos = first.end()
+            while (match := _SQL_FENCE.search(text, pos)) is not None:
+                last_group = match.group(1)
+                pos = match.end()
+            return last_group.strip()
     starts = [match.start() for match in _SQL_START.finditer(text)]
     if not starts:
         lines = [line.strip() for line in text.splitlines() if line.strip()]
@@ -108,12 +120,39 @@ def _resolve_db(extra_info: dict[str, Any]) -> tuple[Path, bool]:
 def _has_top_level_order_by(sql: str) -> bool:
     """Return whether an ORDER BY survives blanking quotes and nested groups.
 
-    Strip-then-match, not a real parser; use sqlglot for true clause awareness.
+    Strip-then-scan, not a real parser; use sqlglot for true clause awareness.
     """
-    sql = _SQL_NOISE.sub(" ", sql)
-    while _SQL_INNER_PARENS.search(sql):
-        sql = _SQL_INNER_PARENS.sub(" ", sql)
-    return _ORDER_BY.search(sql) is not None
+    cleaned = _SQL_NOISE.sub(" ", sql)
+    if "order" not in cleaned.lower():
+        return False
+    if "(" not in cleaned:
+        return _ORDER_BY.search(cleaned) is not None
+    parts: list[str] = []
+    depth = 0
+    in_group = False
+    prev_end = 0
+    for match in _PAREN_TOKEN.finditer(cleaned):
+        ch = match.group()
+        if ch == "(":
+            if depth == 0:
+                in_group = True
+            depth += 1
+        elif depth > 0:
+            depth -= 1
+            if depth == 0 and in_group:
+                parts.append(" ")
+                in_group = False
+                prev_end = match.end()
+        else:
+            # Unmatched ')' at depth 0: preserve preceding text verbatim.
+            parts.append(cleaned[prev_end : match.end()])
+            prev_end = match.end()
+    if depth == 0:
+        if prev_end < len(cleaned):
+            parts.append(cleaned[prev_end:])
+    elif not in_group:
+        parts.append(cleaned[prev_end:])
+    return _ORDER_BY.search("".join(parts)) is not None
 
 
 @register("sql_execution_match", RegistryType.REWARD_FUNCTION)
@@ -149,10 +188,14 @@ def sql_execution_match(
 
     db_path, owns_file = _resolve_db(extra_info)
     try:
-        with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)) as conn:
+        db_str = str(db_path)
+        if not db_path.is_absolute() or _SQL_URI_UNSAFE.search(db_str) is not None:
+            abs_db_path = db_path if db_path.is_absolute() else Path.cwd() / db_path
+            db_str = quote(str(abs_db_path), safe="/")
+        with closing(sqlite3.connect(f"file:{db_str}?mode=ro", uri=True)) as conn:
             # Benchmark DBs carry non-UTF-8 text; a decode error would kill the run.
             # Lossless, not `replace`: one shared U+FFFD scores a wrong row as a match.
-            conn.text_factory = lambda b: b.decode("utf-8", "surrogateescape")
+            conn.text_factory = _decode_surrogateescape
             conn.set_authorizer(_read_only_authorizer)
             ordered = _has_top_level_order_by(ground_truth)
             gold_rows = _run(conn, ground_truth, ordered)

@@ -206,7 +206,27 @@ def test_inline_snapshot_is_deleted_after_scoring(tmp_path, monkeypatch):
         ("SELECT x FROM t WHERE x IN (SELECT x FROM t ORDER BY x LIMIT 2)", False),
         ("SELECT rank() OVER (ORDER BY x) FROM t", False),
         ("WITH c AS (SELECT x FROM t ORDER BY x) SELECT * FROM c", False),
+        ("SELECT x FROM t WHERE(x=1)ORDER BY x", True),
+        (
+            "SELECT x FROM t WHERE x IN "
+            "(SELECT x FROM (SELECT x FROM t ORDER BY x) sub)",
+            False,
+        ),
     ],
 )
 def test_has_top_level_order_by(sql, expected):
     assert _has_top_level_order_by(sql) is expected
+
+
+def test_db_path_with_uri_special_characters(tmp_path):
+    """Pre-staged db_path with #, ?, %, or spaces must open read-only via URI."""
+    special_dir = tmp_path / "spider #1 ? 100% db"
+    special_dir.mkdir()
+    db = special_dir / "test #2?db.sqlite"
+    with closing(sqlite3.connect(db)) as conn:
+        conn.executescript(SCHEMA + SEED)
+        conn.commit()
+    assert _score(COUNT, COUNT, db={"db_path": str(db)}) == 1.0
+    assert _score("DELETE FROM t", COUNT, db={"db_path": str(db)}) == 0.0
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute(COUNT).fetchone()[0] == 3

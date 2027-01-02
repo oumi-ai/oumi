@@ -17,16 +17,32 @@ from typing import Any
 
 from oumi.core.registry import RegistryType, register
 
+_BOXED_INT_PATTERN = re.compile(r"\\boxed\{([-+]?[0-9]+)\}")
+_MAX_INT_DIGITS = 4300
+
 
 def _extract_prediction(response: str) -> int | None:
     r"""Returns the numeric answer extracted from `\boxed{...}`, or None otherwise."""
-    regex_result = re.findall(r"\\boxed\{([-+]?\d+)\}", response)
-    if not regex_result or len(regex_result) != 1:
+    if "\\boxed{" not in response:
         return None
-    number_str = regex_result[0]
-    # Except clause shouldn't trigger because the regex should only find ints.
+    first = _BOXED_INT_PATTERN.search(response)
+    if first is None:
+        return None
+    # Conflicting answers invalidate the prediction.
+    if _BOXED_INT_PATTERN.search(response, first.end()) is not None:
+        return None
+    number_str = first.group(1)
+    sign = ""
+    digits = number_str
+    if digits[0] in "+-":
+        sign = digits[0]
+        digits = digits[1:].lstrip("0") or "0"
+    else:
+        digits = digits.lstrip("0") or "0"
+    if len(digits) > _MAX_INT_DIGITS:
+        return None
     try:
-        return int(number_str)
+        return int(f"{sign}{digits}" if sign else digits)
     except ValueError:
         return None
 
@@ -79,5 +95,5 @@ def _count_letters(
     completions_strs = [c[0]["content"] for c in completions]
     return [
         compute_letter_count_reward(c, t)
-        for c, t in zip(completions_strs, letter_count)
+        for c, t in zip(completions_strs, letter_count, strict=True)
     ]

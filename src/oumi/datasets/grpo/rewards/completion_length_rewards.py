@@ -13,13 +13,17 @@
 # limitations under the License.
 
 import math
-import re
 
 from oumi.core.registry import RegistryType, register
 
 
+def _count_whitespace_tokens(s: str) -> int:
+    """Count whitespace-delimited tokens without counting leading/trailing runs."""
+    return len(s.split())
+
+
 def _whitespace_tokenize(s: str) -> list[str]:
-    return re.split(r"\s+", s)
+    return s.split()
 
 
 def compute_soft_target_token_length_reward(num_tokens: int, *, target_tokens: int):
@@ -30,18 +34,25 @@ def compute_soft_target_token_length_reward(num_tokens: int, *, target_tokens: i
 
     The reward is proportional to: `x*exp(-x)` where `x := num_tokens/target_tokens`.
     """
+    if target_tokens <= 0:
+        raise ValueError(f"target_tokens must be positive, got {target_tokens}")
+    if num_tokens < 0:
+        raise ValueError(f"num_tokens must be non-negative, got {num_tokens}")
     x = num_tokens / target_tokens
-    return x * math.exp(-x) * math.e
+    return x * math.exp(1.0 - x)
 
 
 def _compute_completion_soft_target_token_length_reward(
     completions: list[str], *, target_tokens: int
 ):
+    if target_tokens <= 0:
+        raise ValueError(f"target_tokens must be positive, got {target_tokens}")
+    exp = math.exp
+    inv_target = 1.0 / target_tokens
     return [
-        compute_soft_target_token_length_reward(
-            len(_whitespace_tokenize(content)), target_tokens=target_tokens
-        )
+        (x * exp(1.0 - x))
         for content in completions
+        if (x := len(content.split()) * inv_target) >= 0.0
     ]
 
 
@@ -54,18 +65,19 @@ def compute_sharp_target_token_length_reward(num_tokens: int, *, target_tokens: 
     The reward is computed as: `-|num_tokens - target_tokens|`, which penalizes
     token counts not equal to `target_tokens`.
     """
+    if target_tokens <= 0:
+        raise ValueError(f"target_tokens must be positive, got {target_tokens}")
+    if num_tokens < 0:
+        raise ValueError(f"num_tokens must be non-negative, got {num_tokens}")
     return -abs(num_tokens - target_tokens)
 
 
 def _compute_completion_sharp_target_token_length_reward(
     completions: list[str], *, target_tokens: int
 ):
-    return [
-        compute_sharp_target_token_length_reward(
-            len(_whitespace_tokenize(content)), target_tokens=target_tokens
-        )
-        for content in completions
-    ]
+    if target_tokens <= 0:
+        raise ValueError(f"target_tokens must be positive, got {target_tokens}")
+    return [-abs(len(content.split()) - target_tokens) for content in completions]
 
 
 # Simple toy length-based reward functions for experimentation and demonstration
