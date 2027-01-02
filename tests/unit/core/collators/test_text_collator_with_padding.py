@@ -235,3 +235,60 @@ def test_debug_logging(caplog):
     assert f"'input_ids': {expected_input_ids}" in log_text
     assert f"'attention_mask': {expected_attention_mask}" in log_text
     assert f"'labels': {expected_labels}" in log_text
+
+
+def test_truncation_and_length_validation_large_batch():
+    """Verify O(B) per-item truncation and length checks across large batches."""
+
+    class _SimpleTokenizer:
+        padding_side = "right"
+        pad_token_id = 0
+
+    max_len = 5
+    batch = [
+        {
+            "input_ids": list(range(100, 100 + ((i % 8) + 1))),
+            "labels": list(range(200, 200 + ((i % 8) + 1))),
+        }
+        for i in range(64)
+    ]
+
+    collator_trunc = TextCollatorWithPadding(
+        _SimpleTokenizer(),  # type: ignore[arg-type]
+        max_length=max_len,
+        truncation=True,
+        label_ignore_index=-100,
+    )
+    result = collator_trunc(batch)
+    assert result["input_ids"].shape == (64, max_len)
+    assert result["attention_mask"].shape == (64, max_len)
+    assert result["labels"].shape == (64, max_len)
+    for i, item in enumerate(batch):
+        expected_len = min(len(item["input_ids"]), max_len)
+        assert (
+            result["input_ids"][i, :expected_len].tolist()
+            == item["input_ids"][:expected_len]
+        )
+        assert result["attention_mask"][i, :expected_len].tolist() == [1] * expected_len
+        assert result["attention_mask"][i, expected_len:].tolist() == [0] * (
+            max_len - expected_len
+        )
+        assert (
+            result["labels"][i, :expected_len].tolist() == item["labels"][:expected_len]
+        )
+        assert result["labels"][i, expected_len:].tolist() == [-100] * (
+            max_len - expected_len
+        )
+
+    collator_no_trunc = TextCollatorWithPadding(
+        _SimpleTokenizer(),  # type: ignore[arg-type]
+        max_length=max_len,
+        truncation=False,
+        label_ignore_index=-100,
+    )
+    with pytest.raises(ValueError, match="Maximum sequence length exceeded"):
+        collator_no_trunc(batch)
+
+    # Also verify length overflow on labels is caught when input_ids is within limit.
+    with pytest.raises(ValueError, match="'labels' length: \\(6\\)"):
+        collator_no_trunc([{"input_ids": [1, 2], "labels": [1, 2, 3, 4, 5, 6]}])
