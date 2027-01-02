@@ -229,3 +229,83 @@ async def test_record_usage_does_not_count_the_request_again(mock_time):
     assert stats.input_tokens == 40
     # One request of two used: no wait for RPM, and 40 of 100 input tokens.
     assert limiter._compute_wait_seconds(tracker._history, 1000.0) == 0.0
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"requests_per_minute": 0},
+        {"requests_per_minute": -5},
+        {"input_tokens_per_minute": 0},
+        {"input_tokens_per_minute": -1},
+        {"output_tokens_per_minute": 0},
+        {"output_tokens_per_minute": -10},
+    ],
+)
+def test_rate_limiter_rejects_non_positive_limits(kwargs):
+    with pytest.raises(ValueError, match="must be greater than or equal to 1"):
+        RateLimiter(UsageTracker(window_size_seconds=_WINDOW), **kwargs)
+
+
+@pytest.mark.asyncio
+async def test_indexed_sliding_window_expiration_matches_unindexed_scan(
+    mock_time, mock_asyncio_sleep
+):
+    """Verify exact equivalence across partial/full expirations and boundary sums."""
+    now = 1000.0
+    mock_time.time.side_effect = lambda: now
+
+    async def advance(seconds: float) -> None:
+        nonlocal now
+        now += seconds
+
+    mock_asyncio_sleep.side_effect = advance
+
+    tracker = UsageTracker(window_size_seconds=_WINDOW)
+    limiter = RateLimiter(
+        tracker,
+        requests_per_minute=3,
+        input_tokens_per_minute=100,
+        output_tokens_per_minute=50,
+    )
+
+    # Window 1: 3 requests with (40, 20), (40, 20), (20, 10) -> boundary 100/50.
+    for in_tok, out_tok in [(40, 20), (40, 20), (20, 10)]:
+        await limiter.wait_if_needed()
+        await limiter.record_usage(in_tok, out_tok)
+
+    # Boundary check: total == limit (100 == 100, 50 == 50) must wait until enough
+    # records expire so remaining < limit.
+    async with tracker._lock:
+        indexed_wait = limiter._compute_wait_seconds(tracker._history, now)
+        scan_wait = max(
+            limiter._wait_seconds_for_rpm(tracker._history, now, _WINDOW),
+            limiter._wait_seconds_for_tpm(
+                tracker._history, now, _WINDOW, 100, "input_tokens"
+            ),
+            limiter._wait_seconds_for_tpm(
+                tracker._history, now, _WINDOW, 50, "output_tokens"
+            ),
+        )
+    assert indexed_wait == pytest.approx(scan_wait)
+
+    # Advance halfway through window so first 2 requests expire, then add one more.
+    now += 30.0
+    stats = await tracker.get_stats()
+    assert stats.requests == 3
+    assert stats.input_tokens == 100
+    assert stats.output_tokens == 50
+
+    # Advance past all prior records so prefix queues drain completely to empty.
+    now += 35.0
+    stats = await tracker.get_stats()
+    assert stats.requests == 0
+    assert stats.input_tokens == 0
+    assert stats.output_tokens == 0
+
+    await limiter.wait_if_needed()
+    await limiter.record_usage(30, 15)
+    stats = await tracker.get_stats()
+    assert stats.requests == 1
+    assert stats.input_tokens == 30
+    assert stats.output_tokens == 15

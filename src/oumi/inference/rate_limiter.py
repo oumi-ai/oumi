@@ -13,9 +13,13 @@
 # limitations under the License.
 
 import asyncio
+import bisect
+import operator
 import time
 from collections import deque
 from dataclasses import dataclass
+
+_SECOND_ITEM = operator.itemgetter(1)
 
 
 @dataclass
@@ -68,6 +72,86 @@ class UsageTracker:
         self._window_size_seconds = window_size_seconds
         self._history: deque[RequestRecord] = deque()
         self._lock = asyncio.Lock()
+        # Parallel O(1)/O(log W) sliding-window indices synced with `_history`.
+        self._request_timestamps: deque[float] = deque()
+        self._input_token_prefix: deque[tuple[float, int]] = deque()
+        self._output_token_prefix: deque[tuple[float, int]] = deque()
+        self._input_prefix_offset: int = 0
+        self._output_prefix_offset: int = 0
+        self._total_requests: int = 0
+        self._total_input_tokens: int = 0
+        self._total_output_tokens: int = 0
+        self._indexed_history_id: int = id(self._history)
+        self._indexed_history_len: int = 0
+
+    def _is_index_synced(self) -> bool:
+        """Return True if parallel indices match `_history` without external edits."""
+        return (
+            id(self._history) == self._indexed_history_id
+            and len(self._history) == self._indexed_history_len
+        )
+
+    def _rebuild_index(self) -> None:
+        """Rebuild parallel indices from `_history` after external mutation."""
+        self._request_timestamps.clear()
+        self._input_token_prefix.clear()
+        self._output_token_prefix.clear()
+        self._input_prefix_offset = 0
+        self._output_prefix_offset = 0
+        self._total_requests = 0
+        self._total_input_tokens = 0
+        self._total_output_tokens = 0
+
+        in_cum = 0
+        out_cum = 0
+        for rec in self._history:
+            if rec.is_request:
+                self._request_timestamps.append(rec.timestamp)
+                self._total_requests += 1
+            if rec.input_tokens > 0:
+                in_cum += rec.input_tokens
+                self._input_token_prefix.append((rec.timestamp, in_cum))
+                self._total_input_tokens += rec.input_tokens
+            if rec.output_tokens > 0:
+                out_cum += rec.output_tokens
+                self._output_token_prefix.append((rec.timestamp, out_cum))
+                self._total_output_tokens += rec.output_tokens
+
+        self._indexed_history_id = id(self._history)
+        self._indexed_history_len = len(self._history)
+
+    def _append_record(self, record: RequestRecord) -> None:
+        """Append a record to `_history` and maintain parallel indices in O(1)."""
+        if not self._is_index_synced():
+            self._history.append(record)
+            self._rebuild_index()
+            return
+
+        self._history.append(record)
+        self._indexed_history_len += 1
+        if record.is_request:
+            self._request_timestamps.append(record.timestamp)
+            self._total_requests += 1
+        if record.input_tokens > 0:
+            prev_cum = (
+                self._input_token_prefix[-1][1]
+                if self._input_token_prefix
+                else self._input_prefix_offset
+            )
+            self._input_token_prefix.append(
+                (record.timestamp, prev_cum + record.input_tokens)
+            )
+            self._total_input_tokens += record.input_tokens
+        if record.output_tokens > 0:
+            prev_cum = (
+                self._output_token_prefix[-1][1]
+                if self._output_token_prefix
+                else self._output_prefix_offset
+            )
+            self._output_token_prefix.append(
+                (record.timestamp, prev_cum + record.output_tokens)
+            )
+            self._total_output_tokens += record.output_tokens
 
     async def record(
         self, input_tokens: int, output_tokens: int, *, is_request: bool = True
@@ -82,7 +166,7 @@ class UsageTracker:
         async with self._lock:
             now = time.time()
             self._purge_expired(now)
-            self._history.append(
+            self._append_record(
                 RequestRecord(
                     timestamp=now,
                     input_tokens=input_tokens,
@@ -103,9 +187,9 @@ class UsageTracker:
             now = time.time()
             self._purge_expired(now)
             return UsageStats(
-                requests=sum(r.is_request for r in self._history),
-                input_tokens=sum(r.input_tokens for r in self._history),
-                output_tokens=sum(r.output_tokens for r in self._history),
+                requests=self._total_requests,
+                input_tokens=self._total_input_tokens,
+                output_tokens=self._total_output_tokens,
             )
 
     def _purge_expired(self, now: float) -> None:
@@ -116,9 +200,83 @@ class UsageTracker:
         Args:
             now: Current timestamp from time.
         """
+        if not self._is_index_synced():
+            self._rebuild_index()
+
         cutoff = now - self._window_size_seconds
         while self._history and self._history[0].timestamp < cutoff:
-            self._history.popleft()
+            rec = self._history.popleft()
+            self._indexed_history_len -= 1
+            if rec.is_request:
+                self._request_timestamps.popleft()
+                self._total_requests -= 1
+            if rec.input_tokens > 0:
+                _, cum = self._input_token_prefix.popleft()
+                self._total_input_tokens -= rec.input_tokens
+                if not self._input_token_prefix:
+                    self._input_prefix_offset = 0
+                else:
+                    self._input_prefix_offset = cum
+            if rec.output_tokens > 0:
+                _, cum = self._output_token_prefix.popleft()
+                self._total_output_tokens -= rec.output_tokens
+                if not self._output_token_prefix:
+                    self._output_prefix_offset = 0
+                else:
+                    self._output_prefix_offset = cum
+
+    def _wait_seconds_for_prefix_tpm(
+        self,
+        prefix_queue: deque[tuple[float, int]],
+        prefix_offset: int,
+        total_tokens: int,
+        now: float,
+        limit: int | None,
+    ) -> float:
+        """Compute TPM wait time in O(log W) using monotonic prefix sums."""
+        if limit is None or not prefix_queue or total_tokens < limit:
+            return 0.0
+        # Need smallest index where cumulative expired tokens > total_tokens - limit.
+        target = total_tokens - limit + prefix_offset
+        idx = bisect.bisect_right(prefix_queue, target, key=_SECOND_ITEM)
+        if idx < len(prefix_queue):
+            return self._window_size_seconds - (now - prefix_queue[idx][0])
+        return 0.0
+
+    def _compute_wait_seconds_indexed(
+        self,
+        now: float,
+        requests_per_minute: int | None,
+        input_tokens_per_minute: int | None,
+        output_tokens_per_minute: int | None,
+    ) -> float:
+        """Compute wait time in O(1) for RPM and O(log W) for TPM using synced index."""
+        window = self._window_size_seconds
+        wait_rpm = 0.0
+        if (
+            requests_per_minute is not None
+            and len(self._request_timestamps) >= requests_per_minute
+        ):
+            pivot_ts = self._request_timestamps[
+                len(self._request_timestamps) - requests_per_minute
+            ]
+            wait_rpm = window - (now - pivot_ts)
+
+        wait_itpm = self._wait_seconds_for_prefix_tpm(
+            self._input_token_prefix,
+            self._input_prefix_offset,
+            self._total_input_tokens,
+            now,
+            input_tokens_per_minute,
+        )
+        wait_otpm = self._wait_seconds_for_prefix_tpm(
+            self._output_token_prefix,
+            self._output_prefix_offset,
+            self._total_output_tokens,
+            now,
+            output_tokens_per_minute,
+        )
+        return max(0.0, wait_rpm, wait_itpm, wait_otpm)
 
 
 class RateLimiter:
@@ -153,6 +311,16 @@ class RateLimiter:
             input_tokens_per_minute: Maximum input (prompt) tokens per minute.
             output_tokens_per_minute: Maximum output (completion) tokens per minute.
         """
+        if requests_per_minute is not None and requests_per_minute < 1:
+            raise ValueError("requests_per_minute must be greater than or equal to 1.")
+        if input_tokens_per_minute is not None and input_tokens_per_minute < 1:
+            raise ValueError(
+                "input_tokens_per_minute must be greater than or equal to 1."
+            )
+        if output_tokens_per_minute is not None and output_tokens_per_minute < 1:
+            raise ValueError(
+                "output_tokens_per_minute must be greater than or equal to 1."
+            )
         self._tracker = tracker
         self._requests_per_minute = requests_per_minute
         self._input_tokens_per_minute = input_tokens_per_minute
@@ -199,7 +367,7 @@ class RateLimiter:
                     if wait_seconds <= 0:  # All limits have bandwidth
                         # Count the request now, under the same lock, so the
                         # next waiter sees it.
-                        self._tracker._history.append(
+                        self._tracker._append_record(
                             RequestRecord(
                                 timestamp=now, input_tokens=0, output_tokens=0
                             )
@@ -231,16 +399,17 @@ class RateLimiter:
         self, history: deque[RequestRecord], now: float, window: float
     ) -> float:
         """Return the seconds to wait due to the RPM limit, or 0.0 if None."""
-        if self._requests_per_minute is None:
+        rpm = self._requests_per_minute
+        if rpm is None or not history:
             return 0.0
-        requests = [r for r in history if r.is_request]
-        if len(requests) >= self._requests_per_minute and requests:
-            # Wait until the pivot entry expires: the entry that must leave the
-            # window for len(requests) to drop below requests_per_minute
-            # If len > RPM there are N requests over the limit, so N+1 entries
-            # expire: the last of those is requests[len(requests) - RPM]
-            pivot = requests[len(requests) - self._requests_per_minute]
-            return window - (now - pivot.timestamp)
+        count = 0
+        for record in reversed(history):
+            if record.is_request:
+                count += 1
+                if count == rpm:
+                    # Wait until the pivot entry expires: the entry that must leave
+                    # the window for len(requests) to drop below requests_per_minute.
+                    return window - (now - record.timestamp)
         return 0.0
 
     def _wait_seconds_for_tpm(
@@ -267,15 +436,17 @@ class RateLimiter:
         """
         if limit is None or not history:
             return 0.0
-        total = sum(getattr(r, token_field) for r in history)
+        is_input = token_field == "input_tokens"
+        total = 0
+        for record in history:
+            total += record.input_tokens if is_input else record.output_tokens
         if total < limit:  # No need to wait
             return 0.0
+        target = total - limit
         accumulated = 0
         for record in history:
-            accumulated += getattr(record, token_field)
-            if (
-                total - accumulated
-            ) < limit:  # Accumulated more than the limit, so wait
+            accumulated += record.input_tokens if is_input else record.output_tokens
+            if accumulated > target:  # Accumulated enough that remaining < limit
                 return window - (now - record.timestamp)
         return 0.0
 
@@ -293,6 +464,13 @@ class RateLimiter:
             Seconds to sleep. Always >= 0.0.
             (Returns 0 if no sleep is required.)
         """
+        if history is self._tracker._history and self._tracker._is_index_synced():
+            return self._tracker._compute_wait_seconds_indexed(
+                now,
+                self._requests_per_minute,
+                self._input_tokens_per_minute,
+                self._output_tokens_per_minute,
+            )
         window = self._tracker._window_size_seconds
         wait_rpm = self._wait_seconds_for_rpm(history, now, window)
         wait_itpm = self._wait_seconds_for_tpm(
