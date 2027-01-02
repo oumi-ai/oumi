@@ -17,13 +17,22 @@
 This file was slightly modified to be an Oumi reward registry function.
 """
 
+import math
 import re
 from typing import Any
 
 from oumi.core.registry import RegistryType, register
 
+_ANSWER_PATTERN = re.compile(r"<answer>(.*?)</answer>", re.DOTALL)
+
 # Models write multiplication and division as Unicode or LaTeX as often as ASCII.
-_OPERATOR_ALIASES = {
+_ASCII_TOKEN_RE = re.compile(r"\s*(?:([0-9]+)|([+\-*/()]))\s*")
+_ASCII_VALID_RE = re.compile(r"[0-9+\-*/()\s]+")
+_FULL_TOKEN_RE = re.compile(
+    r"\s*(?:([0-9]+)|([+\-*×·/÷−–()])|(\\(?:times|cdot|div)))\s*"
+)
+_FULL_VALID_RE = re.compile(r"(?:[0-9]+|[+\-*×·/÷−–()\s]|\\(?:times|cdot|div))+")
+_UNICODE_OP_MAP: dict[str, str] = {
     "×": "*",
     "·": "*",
     "÷": "/",
@@ -33,6 +42,8 @@ _OPERATOR_ALIASES = {
     r"\cdot": "*",
     r"\div": "/",
 }
+_MAX_EQUATION_DEPTH = 32
+_MAX_INT_DIGITS = 4300
 
 
 def _extract_solution(solution_str: str) -> str | None:
@@ -45,14 +56,14 @@ def _extract_solution(solution_str: str) -> str | None:
         The equation from the solution string, or None if not found.
     """
     # Search the whole completion: models often add prose after </answer>.
-    answer_pattern = r"<answer>(.*?)</answer>"
-    match = re.finditer(answer_pattern, solution_str, re.DOTALL)
-    matches = list(match)
-    if matches:
-        final_answer = matches[-1].group(1).strip()
-    else:
-        final_answer = None
-    return final_answer
+    if "<answer>" not in solution_str:
+        return None
+    last_match: str | None = None
+    pos = 0
+    while (match := _ANSWER_PATTERN.search(solution_str, pos)) is not None:
+        last_match = match.group(1)
+        pos = match.end()
+    return last_match.strip() if last_match is not None else None
 
 
 def _validate_equation(equation_str: str, available_numbers: list[int]) -> bool:
@@ -66,39 +77,169 @@ def _validate_equation(equation_str: str, available_numbers: list[int]) -> bool:
         True if the equation uses each available number exactly once, else False.
     """
     try:
-        # Extract all numbers from the equation
-        numbers_in_eq = [int(n) for n in re.findall(r"\d+", equation_str)]
-
-        # Check if all numbers in equation are available
-        available_numbers = sorted(available_numbers)
-        numbers_in_eq = sorted(numbers_in_eq)
-
-        # Each number should be used exactly once
-        return numbers_in_eq == available_numbers
+        numbers_in_eq = [int(n) for n in re.findall(r"[0-9]+", equation_str)]
+        return sorted(numbers_in_eq) == sorted(available_numbers)
     except Exception:
         return False
 
 
-def _evaluate_equation(equation_str: str) -> float | None:
-    """Safely evaluates the arithmetic equation using eval() with precautions."""
-    try:
-        for alias, operator in _OPERATOR_ALIASES.items():
-            equation_str = equation_str.replace(alias, operator)
-
-        # Regex that only allows integers, operators, parentheses and whitespace.
-        # A "." would let two of the given numbers form a decimal (1 and 5 -> 1.5).
-        allowed_pattern = r"^[\d+\-*/()\s]+$"
-        if not re.match(allowed_pattern, equation_str):
-            raise ValueError("Invalid characters in equation.")
-        # The task allows +, -, * and /, not Python's ** and //.
-        if "**" in equation_str or "//" in equation_str:
-            raise ValueError("Invalid operator in equation.")
-
-        # Evaluate the equation with restricted globals and locals
-        result = eval(equation_str, {"__builtins__": None}, {})
-        return result
-    except Exception:
+def _tokenize_and_validate_equation(
+    equation_str: str, numbers: list[int]
+) -> list[int | str] | None:
+    """Tokenize an arithmetic equation and verify exact multiset number usage."""
+    if not equation_str:
         return None
+
+    available: dict[int, int] = {}
+    for n in numbers:
+        available[n] = available.get(n, 0) + 1
+    remaining_total = len(numbers)
+
+    tokens: list[int | str] = []
+    if equation_str.isascii() and "\\" not in equation_str:
+        if _ASCII_VALID_RE.fullmatch(equation_str) is None:
+            return None
+        for num_s, op in _ASCII_TOKEN_RE.findall(equation_str):
+            if num_s:
+                if len(num_s) > _MAX_INT_DIGITS:
+                    return None
+                val = int(num_s)
+                avail = available.get(val, 0)
+                if avail <= 0:
+                    return None
+                available[val] = avail - 1
+                remaining_total -= 1
+                tokens.append(val)
+            else:
+                tokens.append(op)
+    else:
+        if _FULL_VALID_RE.fullmatch(equation_str) is None:
+            return None
+        op_map = _UNICODE_OP_MAP
+        for num_s, op, latex_op in _FULL_TOKEN_RE.findall(equation_str):
+            if num_s:
+                if len(num_s) > _MAX_INT_DIGITS:
+                    return None
+                val = int(num_s)
+                avail = available.get(val, 0)
+                if avail <= 0:
+                    return None
+                available[val] = avail - 1
+                remaining_total -= 1
+                tokens.append(val)
+            else:
+                raw_op: str = latex_op or op
+                tokens.append(op_map.get(raw_op, raw_op))
+
+    if remaining_total != 0 or not tokens:
+        return None
+    return tokens
+
+
+def _parse_equation_tokens(tokens: list[int | str]) -> int | float | None:
+    """Evaluate tokenized arithmetic via depth-bounded recursive descent."""
+    n_tokens = len(tokens)
+    pos = 0
+    depth = 0
+
+    def parse_expr() -> int | float:
+        nonlocal pos
+        val = parse_term()
+        while pos < n_tokens:
+            op = tokens[pos]
+            if op != "+" and op != "-":
+                break
+            pos += 1
+            rhs = parse_term()
+            val = val + rhs if op == "+" else val - rhs
+        return val
+
+    def parse_term() -> int | float:
+        nonlocal pos
+        val = parse_factor()
+        while pos < n_tokens:
+            op = tokens[pos]
+            if op != "*" and op != "/":
+                break
+            pos += 1
+            rhs = parse_factor()
+            if op == "*":
+                val = val * rhs
+            else:
+                if rhs == 0:
+                    raise ZeroDivisionError("Division by zero in equation.")
+                val = val / rhs
+        return val
+
+    def parse_factor() -> int | float:
+        nonlocal pos, depth
+        if pos >= n_tokens:
+            raise ValueError("Unexpected end of equation.")
+        tok = tokens[pos]
+        if type(tok) is int:
+            pos += 1
+            return tok
+        if tok == "+":
+            pos += 1
+            return parse_factor()
+        if tok == "-":
+            pos += 1
+            return -parse_factor()
+        if tok == "(":
+            depth += 1
+            if depth > _MAX_EQUATION_DEPTH:
+                raise ValueError("Equation nesting depth exceeded.")
+            pos += 1
+            val = parse_expr()
+            if pos >= n_tokens or tokens[pos] != ")":
+                raise ValueError("Missing closing parenthesis.")
+            pos += 1
+            depth -= 1
+            return val
+        raise ValueError(f"Unexpected token: {tok}")
+
+    try:
+        result = parse_expr()
+        if pos != n_tokens:
+            return None
+        if isinstance(result, float) and not math.isfinite(result):
+            return None
+        return result
+    except (ValueError, ZeroDivisionError, OverflowError):
+        return None
+
+
+def _evaluate_equation(equation_str: str) -> float | None:
+    """Safely evaluates the arithmetic equation without eval()."""
+    if not equation_str:
+        return None
+    tokens: list[int | str] = []
+    if equation_str.isascii() and "\\" not in equation_str:
+        if _ASCII_VALID_RE.fullmatch(equation_str) is None:
+            return None
+        for num_s, op in _ASCII_TOKEN_RE.findall(equation_str):
+            if num_s:
+                if len(num_s) > _MAX_INT_DIGITS:
+                    return None
+                tokens.append(int(num_s))
+            else:
+                tokens.append(op)
+    else:
+        if _FULL_VALID_RE.fullmatch(equation_str) is None:
+            return None
+        op_map = _UNICODE_OP_MAP
+        for num_s, op, latex_op in _FULL_TOKEN_RE.findall(equation_str):
+            if num_s:
+                if len(num_s) > _MAX_INT_DIGITS:
+                    return None
+                tokens.append(int(num_s))
+            else:
+                raw_op: str = latex_op or op
+                tokens.append(op_map.get(raw_op, raw_op))
+
+    if not tokens:
+        return None
+    return _parse_equation_tokens(tokens)
 
 
 @register("countdown", RegistryType.REWARD_FUNCTION)
@@ -135,19 +276,16 @@ def countdown_reward(
     if equation is None:
         return 0
 
-    # Validate equation uses correct numbers
-    if not _validate_equation(equation, numbers):
+    tokens = _tokenize_and_validate_equation(equation, numbers)
+    if tokens is None:
         return format_score
 
-    # Evaluate equation
+    result = _parse_equation_tokens(tokens)
+    if result is None:
+        return format_score
+
     try:
-        result = _evaluate_equation(equation)
-        if result is None:
-            return format_score
-
-        if abs(result - target) < 1e-5:  # Account for floating point precision
-            return score
-        else:
-            return format_score
-    except Exception:
-        return format_score
+        is_match = abs(result - target) < 1e-5  # Account for floating point precision
+    except OverflowError:
+        is_match = False
+    return score if is_match else format_score

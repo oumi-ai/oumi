@@ -47,3 +47,53 @@ from oumi.datasets.grpo.rewards import countdown_reward
 def test_compute_soft_target_token_length_reward(s, nums, target, reward):
     ground_truth = {"target": target, "numbers": nums}
     assert countdown_reward("data_source", s, ground_truth, {}) == reward
+
+
+@pytest.mark.parametrize(
+    "s,nums,target,reward",
+    [
+        # Deeply nested parentheses must be rejected safely instead of overflowing stack
+        ("(" * 200 + "1" + ")" * 200, [1], 1, 0),
+        # Implicit multiplication and malformed parentheses/operators
+        ("<answer>(1)(2)</answer>", [1, 2], 2, 0),
+        ("<answer>() + 1</answer>", [1], 1, 0),
+        ("<answer>1 + </answer>", [1], 1, 0),
+        ("<answer>1 2</answer>", [1, 2], 3, 0),
+        # Division by zero and unary operators
+        ("<answer>1 / 0</answer>", [1, 0], 1, 0),
+        ("<answer>-1 + 2</answer>", [1, 2], 1, 1),
+        ("<answer>1 + -2</answer>", [1, 2], -1, 1),
+        ("<answer>6 / 2 * 3</answer>", [2, 3, 6], 9, 1),
+        # Non-ASCII Unicode digits must not be accepted as ASCII integers
+        ("<answer>١ + 2</answer>", [1, 2], 3, 0),
+        # LaTeX \cdot operator alias
+        ("<answer>2 \\cdot 3</answer>", [2, 3], 6, 1),
+        # Custom format_score and score
+        ("<answer>1 + 2</answer>", [1, 2], 4, 0.1),
+        ("<answer>1 + 2</answer>", [1, 2], 3, 2.5),
+    ],
+)
+def test_countdown_reward_edge_cases(s, nums, target, reward):
+    format_score = 0.1 if reward == 0.1 else 0.0
+    score = 2.5 if reward == 2.5 else 1.0
+    ground_truth = {"target": target, "numbers": nums}
+    assert (
+        countdown_reward(
+            "data_source",
+            s,
+            ground_truth,
+            {},
+            format_score=format_score,
+            score=score,
+        )
+        == reward
+    )
+
+
+def test_countdown_reward_huge_int_no_overflow():
+    huge_nums = [100] * 200
+    eq = "<answer>" + " * ".join(["100"] * 200) + "</answer>"
+    assert (
+        countdown_reward("data_source", eq, {"target": 5, "numbers": huge_nums}, {})
+        == 0
+    )
