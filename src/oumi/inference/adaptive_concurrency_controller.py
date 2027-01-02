@@ -68,9 +68,12 @@ class AdaptiveConcurrencyController:
             self._current_concurrency, politeness_policy
         )
 
-        # Track request outcomes in a sliding window
+        # Track request outcomes in a sliding window with an incremental error
+        # count so error-rate queries stay O(1) instead of scanning the deque.
         self._outcomes: deque[bool] = deque(maxlen=_MAX_OUTCOMES_WINDOW_SIZE)
+        self._error_count: int = 0
         self._outcome_lock = asyncio.Lock()
+        self._adjustment_lock = asyncio.Lock()
 
         # State tracking
         self._last_adjustment_time = 0
@@ -87,12 +90,23 @@ class AdaptiveConcurrencyController:
     async def record_success(self):
         """Record a successful outcome."""
         async with self._outcome_lock:
+            if (
+                len(self._outcomes) == _MAX_OUTCOMES_WINDOW_SIZE
+                and not self._outcomes[0]
+            ):
+                self._error_count -= 1
             self._outcomes.append(True)
 
     async def record_error(self):
         """Record a failed outcome."""
         async with self._outcome_lock:
+            if (
+                len(self._outcomes) == _MAX_OUTCOMES_WINDOW_SIZE
+                and not self._outcomes[0]
+            ):
+                self._error_count -= 1
             self._outcomes.append(False)
+            self._error_count += 1
 
     async def acquire(self):
         """Acquire a permit, then try to adjust concurrency before returning."""
@@ -136,55 +150,62 @@ class AdaptiveConcurrencyController:
     async def _get_error_rate(self) -> float:
         """Calculate current error rate based on recent outcomes."""
         async with self._outcome_lock:
-            if not self._outcomes:
+            num_outcomes = len(self._outcomes)
+            if num_outcomes == 0:
                 return 0.0  # No data yet, so no error rate.
-            errors = sum(1 for outcome in self._outcomes if not outcome)
-            return errors / len(self._outcomes)
+            return self._error_count / num_outcomes
 
     async def _try_adjust_concurrency(self) -> None:
         """Try to adjust concurrency based on current error rate and state."""
-        # No data yet, so no information to adjust concurrency.
-        if not self._outcomes or len(self._outcomes) < self._config.min_window_size:
-            return
-
-        # If we haven't reached the update time, do nothing
+        # Fast-path time check before touching outcomes or acquiring inner locks.
         time_since_last_adjustment = time.time() - self._last_adjustment_time
         if time_since_last_adjustment < self._config.min_update_time:
             return
 
-        # Check if we need to backoff due to high error rate
-        error_rate = await self._get_error_rate()
-        if error_rate >= self._config.error_threshold and not self._in_backoff:
-            await self._try_backoff()
-            return
-
-        # Check if we can recover from backoff
-        if self._in_backoff:
-            if error_rate <= self._config.recovery_threshold:
-                self._consecutive_good_windows_since_last_update += 1
-                self._consecutive_error_windows_since_last_update = 0
-                await self._reset_outcomes()
-                # Require multiple good windows before recovering
-                if (
-                    self._consecutive_good_windows_since_last_update
-                    >= self._consecutive_good_windows_required_for_recovery
-                ):
-                    self._end_backoff()
-                    # Don't return because we want to try to warmup
-                else:
-                    return
-            else:
-                self._consecutive_error_windows_since_last_update += 1
-                self._consecutive_good_windows_since_last_update = 0
-                await self._reset_outcomes()
-                if (
-                    self._consecutive_error_windows_since_last_update
-                    >= self._consecutive_error_windows_for_additional_backoff
-                ):
-                    await self._try_backoff()
+        async with self._adjustment_lock:
+            # Re-check under the adjustment lock so concurrent callers waking
+            # from acquire() do not evaluate the same window twice.
+            time_since_last_adjustment = time.time() - self._last_adjustment_time
+            if time_since_last_adjustment < self._config.min_update_time:
                 return
 
-        await self._try_warmup()
+            # No data yet, so no information to adjust concurrency.
+            if not self._outcomes or len(self._outcomes) < self._config.min_window_size:
+                return
+
+            # Check if we need to backoff due to high error rate
+            error_rate = await self._get_error_rate()
+            if error_rate >= self._config.error_threshold and not self._in_backoff:
+                await self._try_backoff()
+                return
+
+            # Check if we can recover from backoff
+            if self._in_backoff:
+                if error_rate <= self._config.recovery_threshold:
+                    self._consecutive_good_windows_since_last_update += 1
+                    self._consecutive_error_windows_since_last_update = 0
+                    await self._reset_outcomes()
+                    # Require multiple good windows before recovering
+                    if (
+                        self._consecutive_good_windows_since_last_update
+                        >= self._consecutive_good_windows_required_for_recovery
+                    ):
+                        self._end_backoff()
+                        # Don't return because we want to try to warmup
+                    else:
+                        return
+                else:
+                    self._consecutive_error_windows_since_last_update += 1
+                    self._consecutive_good_windows_since_last_update = 0
+                    await self._reset_outcomes()
+                    if (
+                        self._consecutive_error_windows_since_last_update
+                        >= self._consecutive_error_windows_for_additional_backoff
+                    ):
+                        await self._try_backoff()
+                    return
+
+            await self._try_warmup()
 
     def _end_backoff(self):
         """End backoff state."""
@@ -206,8 +227,11 @@ class AdaptiveConcurrencyController:
                 self._current_concurrency,
                 new_concurrency,
             )
+            self._logged_backoff_warning = False
             await self._update_concurrency(new_concurrency)
         else:
+            self._consecutive_error_windows_since_last_update = 0
+            self._last_adjustment_time = time.time()
             if not self._logged_backoff_warning:
                 logger.warning(
                     "Entering backoff state, but concurrency is already at minimum "
@@ -223,6 +247,7 @@ class AdaptiveConcurrencyController:
         """Reset the outcomes queue."""
         async with self._outcome_lock:
             self._outcomes.clear()
+            self._error_count = 0
 
     async def _clear_adjustment_state(self):
         """Reset adjustment state variables."""
@@ -238,8 +263,10 @@ class AdaptiveConcurrencyController:
         )
 
         if new_concurrency != self._current_concurrency:
+            self._logged_warmup_warning = False
             await self._update_concurrency(new_concurrency)
         else:
+            self._last_adjustment_time = time.time()
             if not self._logged_warmup_warning:
                 logger.warning(
                     "Entering warmup state, but concurrency is already at maximum "
@@ -249,7 +276,7 @@ class AdaptiveConcurrencyController:
 
     async def _update_concurrency(self, new_concurrency: int):
         """Update the concurrency limit, preserving existing waiters."""
-        self._current_concurrency = new_concurrency
         await self._semaphore.adjust_capacity(new_concurrency)
+        self._current_concurrency = new_concurrency
         await self._reset_outcomes()
         await self._clear_adjustment_state()

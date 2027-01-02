@@ -1170,3 +1170,153 @@ async def test_cancelled_acquire_returns_the_permit():
     assert task.cancelled()
     assert controller._semaphore._current_capacity == 1
     await asyncio.wait_for(controller.acquire(), timeout=5)
+
+
+@pytest.mark.asyncio
+async def test_incremental_error_count_matches_deque_on_eviction():
+    """Running error count stays exact across deque eviction and reset."""
+    config = create_config(min_window_size=10)
+    controller = AdaptiveConcurrencyController(config, politeness_policy=0.0)
+
+    # Fill past _MAX_OUTCOMES_WINDOW_SIZE (1000) with alternating errors/successes,
+    # then evict errors with successes and verify exact match with deque contents.
+    for i in range(1200):
+        if i < 300:
+            await controller.record_error()
+        else:
+            await controller.record_success()
+
+    assert len(controller._outcomes) == 1000
+    expected_errors = sum(1 for o in controller._outcomes if not o)
+    assert controller._error_count == expected_errors == 100
+    assert await controller._get_error_rate() == pytest.approx(0.1)
+
+    # Evict remaining 100 errors
+    for _ in range(100):
+        await controller.record_success()
+    expected_errors = sum(1 for o in controller._outcomes if not o)
+    assert controller._error_count == expected_errors == 0
+    assert await controller._get_error_rate() == 0.0
+
+    # Reset clears error count
+    for _ in range(5):
+        await controller.record_error()
+    await controller._reset_outcomes()
+    assert controller._error_count == 0
+    assert await controller._get_error_rate() == 0.0
+
+
+@pytest.mark.asyncio
+async def test_concurrent_adjustments_do_not_double_count_or_double_warmup(mock_time):
+    """Concurrent _try_adjust_concurrency calls on one window only act once."""
+    config = create_config(
+        min_concurrency=2,
+        max_concurrency=20,
+        concurrency_step=2,
+        initial_concurrency_factor=0.0,
+        error_threshold=0.2,
+        recovery_threshold=0.05,
+        min_window_size=5,
+        min_update_time=0.1,
+    )
+    controller = AdaptiveConcurrencyController(config, politeness_policy=0.0)
+    await controller._update_concurrency(4)
+    mock_time.time.return_value = 100.0
+    controller._last_adjustment_time = 90.0
+
+    for _ in range(5):
+        await controller.record_success()
+
+    # 10 concurrent tasks all evaluate the same good window concurrently.
+    await asyncio.gather(*(controller._try_adjust_concurrency() for _ in range(10)))
+
+    # Must warm up by exactly one concurrency_step (4 -> 6), never skip steps.
+    assert controller._current_concurrency == 6
+
+    # Now force backoff (6 -> 4) and test concurrent recovery checks on 1 good window.
+    await controller._reset_outcomes()
+    for _ in range(5):
+        await controller.record_error()
+    controller._last_adjustment_time = 90.0
+    await controller._try_adjust_concurrency()
+    assert controller._in_backoff
+    after_backoff = controller._current_concurrency
+
+    await controller._reset_outcomes()
+    for _ in range(5):
+        await controller.record_success()
+    controller._last_adjustment_time = 90.0
+    mock_time.time.return_value = 100.0
+
+    await asyncio.gather(*(controller._try_adjust_concurrency() for _ in range(10)))
+
+    # Still requires a second good window to exit backoff; must NOT exit early.
+    assert controller._in_backoff
+    assert controller._consecutive_good_windows_since_last_update == 1
+    assert controller._current_concurrency == after_backoff
+
+
+@pytest.mark.asyncio
+async def test_backoff_at_min_concurrency_resets_cadence(mock_time):
+    """Backing off at min_concurrency resets consecutive error windows and timer."""
+    config = create_config(
+        min_concurrency=5,
+        max_concurrency=10,
+        backoff_factor=0.5,
+        error_threshold=0.2,
+        recovery_threshold=0.05,
+        min_window_size=5,
+        min_update_time=10.0,
+    )
+    controller = AdaptiveConcurrencyController(config, politeness_policy=0.0)
+    controller._in_backoff = True
+    controller._consecutive_error_windows_since_last_update = 1
+
+    for _ in range(5):
+        await controller.record_error()
+
+    mock_time.time.return_value = 100.0
+    controller._last_adjustment_time = 0.0
+    await controller._try_adjust_concurrency()
+
+    assert controller._in_backoff
+    assert controller._current_concurrency == 5
+    assert controller._consecutive_error_windows_since_last_update == 0
+    assert controller._last_adjustment_time == 100.0
+
+
+@pytest.mark.asyncio
+async def test_warmup_at_max_concurrency_advances_last_adjustment_time(mock_time):
+    """Warmup at max_concurrency advances _last_adjustment_time."""
+    config = create_config(
+        min_concurrency=5,
+        max_concurrency=5,
+        concurrency_step=2,
+        min_window_size=5,
+        min_update_time=10.0,
+    )
+    controller = AdaptiveConcurrencyController(config, politeness_policy=0.0)
+    for _ in range(5):
+        await controller.record_success()
+
+    mock_time.time.return_value = 200.0
+    controller._last_adjustment_time = 0.0
+    await controller._try_adjust_concurrency()
+
+    assert controller._current_concurrency == 5
+    assert controller._last_adjustment_time == 200.0
+
+
+@pytest.mark.asyncio
+async def test_update_concurrency_failure_keeps_current_concurrency():
+    """Failed semaphore capacity adjustment does not desync _current_concurrency."""
+    config = create_config(min_concurrency=5, max_concurrency=20)
+    controller = AdaptiveConcurrencyController(config, politeness_policy=0.0)
+    controller._semaphore = AsyncMock()
+    controller._semaphore.adjust_capacity.side_effect = RuntimeError("resize failed")
+    before = controller._current_concurrency
+
+    with pytest.raises(RuntimeError, match="resize failed"):
+        await controller._update_concurrency(15)
+
+    assert controller._current_concurrency == before
